@@ -309,6 +309,33 @@ pub struct Buffered<COLOR: St77916Color = Rgb565> {
     _color: PhantomData<COLOR>,
 }
 
+/// Marker type for a double-buffered [`St77916`] instance.
+///
+/// Holds two [`Framebuffer`]s (front and back). Drawing goes to the back
+/// buffer; [`swap_buffers`](St77916::swap_buffers) exchanges them, and
+/// [`flush_front`](St77916::flush_front) sends the front buffer to the
+/// display. This lets the CPU render the next frame while DMA flushes
+/// the previous one.
+pub struct DoubleBuffered<COLOR: St77916Color = Rgb565> {
+    bufs: [Framebuffer; 2],
+    back_idx: usize,
+    _color: PhantomData<COLOR>,
+}
+
+impl<COLOR: St77916Color> DoubleBuffered<COLOR> {
+    fn back(&self) -> &Framebuffer {
+        &self.bufs[self.back_idx]
+    }
+
+    fn back_mut(&mut self) -> &mut Framebuffer {
+        &mut self.bufs[self.back_idx]
+    }
+
+    fn front(&self) -> &Framebuffer {
+        &self.bufs[self.back_idx ^ 1]
+    }
+}
+
 /// Marker type for an unbuffered [`St77916`] with `DrawTarget` support.
 ///
 /// Unlike [`Buffered`], this allocates no memory. Each `DrawTarget` draw
@@ -417,6 +444,38 @@ where
         }
     }
 
+    /// Opt into double-buffered rendering.
+    ///
+    /// Two framebuffers allow overlapping rendering and flushing.
+    /// Drawing goes to the back buffer; call
+    /// [`swap_buffers`](St77916::swap_buffers) to exchange, then
+    /// [`flush_front`](St77916::flush_front) to send the front buffer
+    /// to the display.
+    ///
+    /// ```ignore
+    /// .double_buffered::<Rgb565>(
+    ///     Framebuffer::heap::<FB_SIZE>(),
+    ///     Framebuffer::heap::<FB_SIZE>(),
+    /// )
+    /// ```
+    pub fn double_buffered<COLOR: St77916Color>(
+        self,
+        fb1: Framebuffer,
+        fb2: Framebuffer,
+    ) -> St77916Builder<IFACE, RST, DoubleBuffered<COLOR>> {
+        St77916Builder {
+            interface: self.interface,
+            reset: self.reset,
+            config: self.config,
+            init_commands: self.init_commands,
+            buffer: DoubleBuffered {
+                bufs: [fb1, fb2],
+                back_idx: 0,
+                _color: PhantomData,
+            },
+        }
+    }
+
     /// Opt into `DrawTarget` support without a framebuffer.
     ///
     /// Each draw operation sends pixels directly to the display. Zero RAM
@@ -503,6 +562,36 @@ where
         color: ColorMode,
         delay: &mut DELAY,
     ) -> Result<St77916<IFACE, RST, Buffered<COLOR>>, DriverError<IFACE::Error, RST::Error>>
+    where
+        DELAY: DelayNs,
+    {
+        let mut driver = St77916 {
+            interface: self.interface,
+            reset: self.reset,
+            config: self.config,
+            buffer: self.buffer,
+        };
+        driver.hard_reset()?;
+        run_init(&mut driver.interface, self.init_commands, delay, color)
+            .map_err(DriverError::InterfaceError)?;
+        Ok(driver)
+    }
+}
+
+// -- DoubleBuffered builder: build with two framebuffers --
+
+impl<IFACE, RST, COLOR: St77916Color> St77916Builder<IFACE, RST, DoubleBuffered<COLOR>>
+where
+    IFACE: ControllerInterface,
+    RST: ResetInterface,
+{
+    /// Build a double-buffered driver instance with `DrawTarget` support.
+    #[allow(clippy::type_complexity)]
+    pub fn build<DELAY>(
+        self,
+        color: ColorMode,
+        delay: &mut DELAY,
+    ) -> Result<St77916<IFACE, RST, DoubleBuffered<COLOR>>, DriverError<IFACE::Error, RST::Error>>
     where
         DELAY: DelayNs,
     {
@@ -740,6 +829,16 @@ where
             .map_err(DriverError::InterfaceError)
     }
 
+    /// Get the framebuffer as a mutable byte slice.
+    pub fn framebuffer_mut(&mut self) -> &mut [u8] {
+        self.buffer.data.as_mut_slice()
+    }
+
+    /// Get the framebuffer as an immutable byte slice.
+    pub fn framebuffer(&self) -> &[u8] {
+        self.buffer.data.as_slice()
+    }
+
     /// Flush a rectangular sub-region of the framebuffer.
     pub fn partial_flush(
         &mut self,
@@ -771,4 +870,49 @@ where
             .send_pixels(&pixel_data)
             .map_err(DriverError::InterfaceError)
     }
+}
+
+// ---------------------------------------------------------------------------
+// Methods only on the DOUBLE-BUFFERED variant
+// ---------------------------------------------------------------------------
+
+impl<IFACE, RST, COLOR: St77916Color> St77916<IFACE, RST, DoubleBuffered<COLOR>>
+where
+    IFACE: ControllerInterface,
+    RST: ResetInterface,
+{
+    /// Swap front and back buffers.
+    ///
+    /// After this call, the previous back buffer becomes the front (ready
+    /// for flushing) and vice versa.
+    pub fn swap_buffers(&mut self) {
+        self.buffer.back_idx ^= 1;
+    }
+
+    /// Flush the front buffer (the one NOT being rendered into) to the display.
+    pub fn flush_front(&mut self) -> Result<(), DriverError<IFACE::Error, RST::Error>> {
+        self.set_window(0, 0, self.config.width - 1, self.config.height - 1)?;
+        self.interface
+            .send_pixels(self.buffer.front())
+            .map_err(DriverError::InterfaceError)
+    }
+
+    /// Flush the back buffer (same as single-buffered `flush()`).
+    pub fn flush(&mut self) -> Result<(), DriverError<IFACE::Error, RST::Error>> {
+        self.set_window(0, 0, self.config.width - 1, self.config.height - 1)?;
+        self.interface
+            .send_pixels(self.buffer.back())
+            .map_err(DriverError::InterfaceError)
+    }
+
+    /// Get the back buffer as a mutable byte slice.
+    pub fn back_buffer_mut(&mut self) -> &mut [u8] {
+        self.buffer.back_mut().as_mut_slice()
+    }
+
+    /// Get the front buffer as an immutable byte slice.
+    pub fn front_buffer(&self) -> &[u8] {
+        self.buffer.front().as_slice()
+    }
+
 }

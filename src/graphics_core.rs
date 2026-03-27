@@ -1,5 +1,6 @@
 use crate::{
-    Buffered, ControllerInterface, DriverError, ResetInterface, St77916, St77916Color, Unbuffered,
+    Buffered, ControllerInterface, DoubleBuffered, DriverError, ResetInterface, St77916,
+    St77916Color, Unbuffered,
 };
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::prelude::*;
@@ -272,6 +273,124 @@ where
         }
 
         Ok(())
+    }
+}
+
+// ===========================================================================
+// DoubleBuffered DrawTarget — writes to back buffer, flushed explicitly
+// ===========================================================================
+
+impl<IFACE, RST, COLOR> DrawTarget for St77916<IFACE, RST, DoubleBuffered<COLOR>>
+where
+    IFACE: ControllerInterface,
+    RST: ResetInterface,
+    COLOR: St77916Color,
+{
+    type Color = COLOR;
+    type Error = core::convert::Infallible;
+
+    fn draw_iter<I>(&mut self, pixels: I) -> Result<(), Self::Error>
+    where
+        I: IntoIterator<Item = Pixel<Self::Color>>,
+    {
+        let w = self.config.width as i32;
+        let h = self.config.height as i32;
+        let bpp = COLOR::BYTES_PER_PIXEL;
+        let stride = self.config.width as usize * bpp;
+        let fb = self.buffer.back_mut().as_mut_slice();
+
+        for Pixel(coord, color) in pixels.into_iter() {
+            if coord.x >= 0 && coord.x < w && coord.y >= 0 && coord.y < h {
+                let offset = coord.y as usize * stride + coord.x as usize * bpp;
+                color.encode(&mut fb[offset..offset + bpp]);
+            }
+        }
+        Ok(())
+    }
+
+    fn fill_contiguous<I>(&mut self, area: &Rectangle, colors: I) -> Result<(), Self::Error>
+    where
+        I: IntoIterator<Item = Self::Color>,
+    {
+        let disp_w = self.config.width as i32;
+        let disp_h = self.config.height as i32;
+        let bpp = COLOR::BYTES_PER_PIXEL;
+        let stride = self.config.width as usize * bpp;
+        let fb = self.buffer.back_mut().as_mut_slice();
+
+        let x0 = area.top_left.x.max(0) as usize;
+        let y0 = area.top_left.y.max(0) as usize;
+        let x1 = (area.top_left.x + area.size.width as i32).min(disp_w) as usize;
+        let y1 = (area.top_left.y + area.size.height as i32).min(disp_h) as usize;
+
+        if x0 >= x1 || y0 >= y1 {
+            for _ in colors {}
+            return Ok(());
+        }
+
+        let src_w = area.size.width as usize;
+        let mut iter = colors.into_iter();
+
+        for src_row in 0..area.size.height as usize {
+            let dst_row = area.top_left.y as usize + src_row;
+            if dst_row < y0 || dst_row >= y1 {
+                for _ in 0..src_w {
+                    iter.next();
+                }
+                continue;
+            }
+            for src_col in 0..src_w {
+                if let Some(c) = iter.next() {
+                    let dst_col = area.top_left.x as usize + src_col;
+                    if dst_col >= x0 && dst_col < x1 {
+                        let offset = dst_row * stride + dst_col * bpp;
+                        c.encode(&mut fb[offset..offset + bpp]);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn fill_solid(&mut self, area: &Rectangle, color: Self::Color) -> Result<(), Self::Error> {
+        let disp_w = self.config.width as i32;
+        let disp_h = self.config.height as i32;
+        let bpp = COLOR::BYTES_PER_PIXEL;
+        let stride = self.config.width as usize * bpp;
+
+        let x0 = area.top_left.x.max(0) as usize;
+        let y0 = area.top_left.y.max(0) as usize;
+        let x1 = (area.top_left.x + area.size.width as i32).min(disp_w) as usize;
+        let y1 = (area.top_left.y + area.size.height as i32).min(disp_h) as usize;
+
+        if x0 >= x1 || y0 >= y1 {
+            return Ok(());
+        }
+
+        let row_bytes = (x1 - x0) * bpp;
+        let fb = self.buffer.back_mut().as_mut_slice();
+
+        for y in y0..y1 {
+            let start = y * stride + x0 * bpp;
+            COLOR::fill_row(color, &mut fb[start..start + row_bytes]);
+        }
+        Ok(())
+    }
+
+    fn clear(&mut self, color: Self::Color) -> Result<(), Self::Error> {
+        COLOR::fill_buf(color, self.buffer.back_mut().as_mut_slice());
+        Ok(())
+    }
+}
+
+impl<IFACE, RST, COLOR> OriginDimensions for St77916<IFACE, RST, DoubleBuffered<COLOR>>
+where
+    IFACE: ControllerInterface,
+    RST: ResetInterface,
+    COLOR: St77916Color,
+{
+    fn size(&self) -> Size {
+        Size::new(self.config.width as u32, self.config.height as u32)
     }
 }
 
