@@ -737,6 +737,14 @@ where
     IFACE: ControllerInterface,
     RST: ResetInterface,
 {
+    /// Mutable access to the underlying communication interface.
+    ///
+    /// Useful for platform-specific operations like non-blocking flush
+    /// that go beyond the [`ControllerInterface`] trait.
+    pub fn interface_mut(&mut self) -> &mut IFACE {
+        &mut self.interface
+    }
+
     /// Hardware reset via the [`ResetInterface`].
     pub fn hard_reset(&mut self) -> Result<(), DriverError<IFACE::Error, RST::Error>> {
         self.reset.reset().map_err(DriverError::ResetError)
