@@ -1,37 +1,65 @@
 //! # ST77916 Driver Crate
 //!
-//! An embedded-graphics compatible driver for the Sitronix ST77916 TFT-LCD
+//! An `embedded-graphics` compatible driver for the Sitronix ST77916 TFT-LCD
 //! display controller (360×390, 262K color).
 //!
 //! The driver is generic over the communication interface and reset pin,
 //! allowing it to work with QSPI, SPI, or any other bus by implementing
 //! [`ControllerInterface`] and [`ResetInterface`].
 //!
-//! ## Buffered vs unbuffered
+//! ## Buffering modes
 //!
-//! The builder defaults to an **unbuffered** instance — the caller owns the
-//! pixel data and streams it via [`send_pixels`](St77916::send_pixels). Call
-//! `.buffered()` on the builder to opt into an internal framebuffer with
-//! `embedded-graphics` [`DrawTarget`] support.
+//! The builder defaults to an **unbuffered** instance. Three modes are
+//! available, selected at compile-time via the `BUF` type parameter:
+//!
+//! | Mode | Type | RAM | `DrawTarget` | Flush |
+//! |------|------|-----|-------------|-------|
+//! | Unbuffered (default) | `St77916<I, R>` | 0 | No | `send_pixels()` |
+//! | Unbuffered DrawTarget | `St77916<I, R, Unbuffered<C>>` | 0 | Yes (fallible) | Each draw → HW |
+//! | **Single-buffered** | `St77916<I, R, Buffered<C>>` | 1× FB | Yes (infallible) | `flush()` (dirty-aware) |
+//! | **Double-buffered** | `St77916<I, R, DoubleBuffered<C>>` | 2× FB | Yes (infallible) | `swap_buffers()` + `flush_front()` |
+//!
+//! ## Single-buffered with dirty tracking
+//!
+//! The recommended mode for most applications. All `DrawTarget` operations
+//! automatically track which rows were modified. [`flush()`](St77916::flush)
+//! sends only the dirty band — a single contiguous slice with no allocation.
+//! If nothing changed, `flush()` is a no-op.
 //!
 //! ```ignore
-//! // Unbuffered (default) — ideal for frameworks that manage their own rendering
-//! let mut display = St77916::builder(iface, reset, size)
-//!     .with_init_commands(&PANEL_INIT)
-//!     .build(ColorMode::Rgb565, &mut delay)?;
-//! display.set_window(0, 0, 359, 359)?;
-//! display.send_pixels(&my_pixels)?;
-//!
-//! // Buffered — for embedded-graphics DrawTarget
 //! let mut display = St77916::builder(iface, reset, size)
 //!     .with_init_commands(&PANEL_INIT)
 //!     .buffered::<Rgb565>(Framebuffer::heap::<FB_SIZE>())
 //!     .build(ColorMode::Rgb565, &mut delay)?;
+//!
 //! Circle::new(Point::new(100, 100), 50)
 //!     .into_styled(PrimitiveStyle::with_fill(Rgb565::RED))
 //!     .draw(&mut display)?;
-//! display.flush()?;
+//! display.flush()?;  // sends only the affected rows
 //! ```
+//!
+//! ## Double-buffered
+//!
+//! Two framebuffers allow overlapping render and flush on hardware with
+//! separate CPU and DMA memory buses. Drawing targets the back buffer;
+//! [`swap_buffers()`](St77916::swap_buffers) exchanges front and back.
+//!
+//! ```ignore
+//! let mut display = St77916::builder(iface, reset, size)
+//!     .with_init_commands(&PANEL_INIT)
+//!     .double_buffered::<Rgb565>(fb1, fb2)
+//!     .build(ColorMode::Rgb565, &mut delay)?;
+//!
+//! // render to back buffer...
+//! display.swap_buffers();
+//! display.flush_front()?;  // send completed frame
+//! ```
+//!
+//! ## Platform access
+//!
+//! [`interface_mut()`](St77916::interface_mut) exposes the underlying
+//! [`ControllerInterface`] for platform-specific operations (e.g.
+//! non-blocking DMA flush) that go beyond the trait's synchronous API.
 //!
 //! ## QSPI Protocol
 //!
@@ -103,8 +131,10 @@ pub trait ControllerInterface {
 
     /// Send pixel data to the display RAM.
     ///
-    /// Implementations should handle the RAMWR (0x2C) / RAMWRC (0x3C) commands
-    /// and any chunking required by the transport (e.g. DMA limits).
+    /// Called after `set_window()` has defined the target region via CASET/RASET.
+    /// The implementation must send RAMWR (0x2C) for the first chunk and
+    /// RAMWRC (0x3C) for subsequent chunks, handling any transport-level
+    /// chunking (e.g. DMA size limits).
     fn send_pixels(&mut self, pixels: &[u8]) -> Result<(), Self::Error>;
 }
 
@@ -152,13 +182,21 @@ impl ColorMode {
 // ---------------------------------------------------------------------------
 
 /// Pixel color encoding for the ST77916 framebuffer.
+///
+/// Implementors define how a color is serialized into the framebuffer's byte
+/// layout (big-endian for RGB565/RGB888, single byte for Gray8).
+///
+/// The trait provides default `fill_row` and `fill_buf` methods that fill
+/// memory by repeating `encode()`. Color types can override these for faster
+/// fills — for example, [`Rgb565`] detects uniform high/low bytes and uses
+/// `buf.fill()` for a single-byte memset when possible.
 pub trait St77916Color: PixelColor + Copy {
     const BYTES_PER_PIXEL: usize;
 
-    /// Encode a pixel into `out[..BYTES_PER_PIXEL]`.
+    /// Encode a single pixel into `out[..BYTES_PER_PIXEL]` in big-endian order.
     fn encode(self, out: &mut [u8]);
 
-    /// Fill a row slice with a single color.
+    /// Fill a row slice with a single repeated color.
     fn fill_row(color: Self, row: &mut [u8]) {
         let bpp = Self::BYTES_PER_PIXEL;
         let mut tmp = [0u8; 4];
@@ -952,9 +990,10 @@ where
 
     /// Flush a rectangular sub-region of the framebuffer.
     ///
-    /// Sends rows directly from the framebuffer without allocation.
-    /// Does not interact with the dirty tracker — this is a manual
-    /// override for callers who know exactly what region to flush.
+    /// All coordinates are **inclusive** (matching the ST77916 CASET/RASET
+    /// convention). Sends each row directly from the framebuffer without
+    /// allocation. Does not interact with the dirty tracker — this is a
+    /// manual override for callers who know exactly what region to flush.
     pub fn partial_flush(
         &mut self,
         x_start: u16,
