@@ -28,15 +28,25 @@ where
         let bpp = COLOR::BYTES_PER_PIXEL;
         let stride = self.config.width as usize * bpp;
 
+        let mut y_min: i32 = i32::MAX;
+        let mut y_max: i32 = 0;
+
         for Pixel(coord, color) in pixels.into_iter() {
             if coord.x >= 0 && coord.x < w && coord.y >= 0 && coord.y < h {
                 let offset = coord.y as usize * stride + coord.x as usize * bpp;
                 color.encode(&mut self.buffer.data[offset..offset + bpp]);
+                y_min = y_min.min(coord.y);
+                y_max = y_max.max(coord.y);
             }
+        }
+
+        if y_min <= y_max {
+            self.buffer.dirty.mark(y_min as u16, y_max as u16);
         }
         Ok(())
     }
 
+    #[inline]
     fn fill_contiguous<I>(&mut self, area: &Rectangle, colors: I) -> Result<(), Self::Error>
     where
         I: IntoIterator<Item = Self::Color>,
@@ -54,6 +64,8 @@ where
         if x0 >= x1 || y0 >= y1 {
             return Ok(());
         }
+
+        self.buffer.dirty.mark(y0 as u16, (y1 - 1) as u16);
 
         let area_w = area.size.width as usize;
         let clipped_w = (x1 - x0) as usize;
@@ -76,12 +88,8 @@ where
             }
 
             let row = &mut fb[row_start..row_start + clipped_w * bpp];
-            for chunk in row.chunks_exact_mut(bpp) {
-                if let Some(color) = iter.next() {
-                    color.encode(chunk);
-                } else {
-                    return Ok(());
-                }
+            for (chunk, color) in row.chunks_exact_mut(bpp).zip(&mut iter) {
+                color.encode(chunk);
             }
 
             for _ in 0..skip_right {
@@ -107,6 +115,8 @@ where
             return Ok(());
         }
 
+        self.buffer.dirty.mark(y0 as u16, (y1 - 1) as u16);
+
         let row_bytes = (x1 - x0) * bpp;
         let fb = self.buffer.data.as_mut_slice();
 
@@ -120,6 +130,7 @@ where
 
     fn clear(&mut self, color: Self::Color) -> Result<(), Self::Error> {
         COLOR::fill_buf(color, &mut self.buffer.data);
+        self.buffer.dirty.mark_all(self.config.height);
         Ok(())
     }
 }

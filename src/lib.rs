@@ -50,9 +50,9 @@ extern crate alloc;
 pub mod commands;
 mod graphics_core;
 
+use alloc::boxed::Box;
 use core::marker::PhantomData;
 
-use alloc::boxed::Box;
 use embedded_graphics_core::pixelcolor::raw::{RawData, RawU16};
 use embedded_graphics_core::pixelcolor::{Gray8, GrayColor, Rgb565, Rgb888, RgbColor};
 use embedded_graphics_core::prelude::PixelColor;
@@ -296,6 +296,56 @@ impl core::ops::DerefMut for Framebuffer {
 }
 
 // ---------------------------------------------------------------------------
+// Dirty band tracker
+// ---------------------------------------------------------------------------
+
+/// Tracks the dirty vertical band of the framebuffer.
+///
+/// When `y_min > y_max` the region is clean (nothing to flush).
+/// Draw operations expand the band; [`flush`](St77916::flush) resets it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DirtyBand {
+    y_min: u16,
+    y_max: u16,
+}
+
+impl DirtyBand {
+    /// A clean (empty) dirty region.
+    pub fn clean() -> Self {
+        Self {
+            y_min: u16::MAX,
+            y_max: 0,
+        }
+    }
+
+    /// Returns `true` if no pixels have been marked dirty.
+    #[inline]
+    pub fn is_clean(&self) -> bool {
+        self.y_min > self.y_max
+    }
+
+    /// Expand the dirty band to include rows `y_start..=y_end`.
+    #[inline]
+    pub fn mark(&mut self, y_start: u16, y_end: u16) {
+        self.y_min = self.y_min.min(y_start);
+        self.y_max = self.y_max.max(y_end);
+    }
+
+    /// Mark the entire display dirty.
+    #[inline]
+    pub fn mark_all(&mut self, height: u16) {
+        self.y_min = 0;
+        self.y_max = height - 1;
+    }
+
+    /// Reset to clean.
+    #[inline]
+    pub fn reset(&mut self) {
+        *self = Self::clean();
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Buffered state marker
 // ---------------------------------------------------------------------------
 
@@ -306,6 +356,7 @@ impl core::ops::DerefMut for Framebuffer {
 /// support.
 pub struct Buffered<COLOR: St77916Color = Rgb565> {
     data: Framebuffer,
+    dirty: DirtyBand,
     _color: PhantomData<COLOR>,
 }
 
@@ -439,6 +490,7 @@ where
             init_commands: self.init_commands,
             buffer: Buffered {
                 data: framebuffer,
+                dirty: DirtyBand::clean(),
                 _color: PhantomData,
             },
         }
@@ -821,15 +873,51 @@ where
     IFACE: ControllerInterface,
     RST: ResetInterface,
 {
-    /// Flush the entire framebuffer to the display.
+    /// Flush only the dirty region of the framebuffer to the display.
+    ///
+    /// If nothing has been drawn since the last flush, this is a no-op.
+    /// The dirty region is tracked automatically by all `DrawTarget` operations
+    /// and is reset after each flush.
     pub fn flush(&mut self) -> Result<(), DriverError<IFACE::Error, RST::Error>> {
+        if self.buffer.dirty.is_clean() {
+            return Ok(());
+        }
+
+        let y_min = self.buffer.dirty.y_min;
+        let y_max = self.buffer.dirty.y_max;
+        let bpp = COLOR::BYTES_PER_PIXEL;
+        let stride = self.config.width as usize * bpp;
+
+        self.set_window(0, y_min, self.config.width - 1, y_max)?;
+
+        let start = y_min as usize * stride;
+        let end = (y_max as usize + 1) * stride;
+        self.interface
+            .send_pixels(&self.buffer.data[start..end])
+            .map_err(DriverError::InterfaceError)?;
+
+        self.buffer.dirty.reset();
+        Ok(())
+    }
+
+    /// Flush the entire framebuffer to the display, ignoring the dirty region.
+    ///
+    /// Use this after direct framebuffer manipulation via [`framebuffer_mut()`](Self::framebuffer_mut),
+    /// or when the display contents may be out of sync (e.g., after wake from sleep).
+    pub fn full_flush(&mut self) -> Result<(), DriverError<IFACE::Error, RST::Error>> {
         self.set_window(0, 0, self.config.width - 1, self.config.height - 1)?;
         self.interface
             .send_pixels(&self.buffer.data)
-            .map_err(DriverError::InterfaceError)
+            .map_err(DriverError::InterfaceError)?;
+        self.buffer.dirty.reset();
+        Ok(())
     }
 
     /// Get the framebuffer as a mutable byte slice.
+    ///
+    /// After writing directly to the framebuffer, call [`mark_dirty()`](Self::mark_dirty)
+    /// or [`mark_all_dirty()`](Self::mark_all_dirty) so the next [`flush()`](Self::flush)
+    /// includes the changes.
     pub fn framebuffer_mut(&mut self) -> &mut [u8] {
         self.buffer.data.as_mut_slice()
     }
@@ -839,7 +927,26 @@ where
         self.buffer.data.as_slice()
     }
 
+    /// Mark a vertical band as dirty so the next [`flush()`](Self::flush) will include it.
+    pub fn mark_dirty(&mut self, y_start: u16, y_end: u16) {
+        self.buffer.dirty.mark(y_start, y_end);
+    }
+
+    /// Mark the entire framebuffer as dirty.
+    pub fn mark_all_dirty(&mut self) {
+        self.buffer.dirty.mark_all(self.config.height);
+    }
+
+    /// Returns `true` if no draw operations have occurred since the last flush.
+    pub fn is_clean(&self) -> bool {
+        self.buffer.dirty.is_clean()
+    }
+
     /// Flush a rectangular sub-region of the framebuffer.
+    ///
+    /// Sends rows directly from the framebuffer without allocation.
+    /// Does not interact with the dirty tracker — this is a manual
+    /// override for callers who know exactly what region to flush.
     pub fn partial_flush(
         &mut self,
         x_start: u16,
@@ -850,25 +957,22 @@ where
         self.set_window(x_start, y_start, x_end, y_end)?;
         let bpp = COLOR::BYTES_PER_PIXEL;
         let fb_stride = self.config.width as usize * bpp;
-        let width = (x_end - x_start + 1) as usize;
-        let height = (y_end - y_start + 1) as usize;
-        let mut pixel_data = alloc::vec::Vec::with_capacity(width * height * bpp);
+        let row_width = (x_end - x_start + 1) as usize * bpp;
 
-        for y in 0..height {
-            let offset = (y_start as usize + y) * fb_stride + x_start as usize * bpp;
-            let row_end = offset + width * bpp;
+        for y in y_start..=y_end {
+            let offset = y as usize * fb_stride + x_start as usize * bpp;
+            let row_end = offset + row_width;
             if row_end <= self.buffer.data.len() {
-                pixel_data.extend_from_slice(&self.buffer.data[offset..row_end]);
+                self.interface
+                    .send_pixels(&self.buffer.data[offset..row_end])
+                    .map_err(DriverError::InterfaceError)?;
             } else {
                 return Err(DriverError::InvalidConfiguration(
                     "Framebuffer slice out of bounds",
                 ));
             }
         }
-
-        self.interface
-            .send_pixels(&pixel_data)
-            .map_err(DriverError::InterfaceError)
+        Ok(())
     }
 }
 
@@ -914,5 +1018,4 @@ where
     pub fn front_buffer(&self) -> &[u8] {
         self.buffer.front().as_slice()
     }
-
 }

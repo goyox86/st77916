@@ -578,3 +578,275 @@ fn unbuffered_draw_target_embedded_graphics_rect() {
     assert!(matches!(&calls[0], Call::CommandWithData(0x2A, _)));
     assert!(matches!(&calls[1], Call::CommandWithData(0x2B, _)));
 }
+
+// ---------------------------------------------------------------------------
+// Dirty region tracking
+// ---------------------------------------------------------------------------
+
+#[test]
+fn flush_skips_when_clean() {
+    let size = DisplaySize::new(4, 4);
+    const FB: usize = 4 * 4 * 2;
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .buffered::<Rgb565>(Framebuffer::heap::<FB>())
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+
+    log.borrow_mut().clear();
+    display.flush().unwrap();
+
+    assert!(
+        log.borrow().is_empty(),
+        "flush on clean display should be a no-op"
+    );
+}
+
+#[test]
+fn flush_sends_only_dirty_band() {
+    let size = DisplaySize::new(4, 4);
+    const FB: usize = 4 * 4 * 2;
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .buffered::<Rgb565>(Framebuffer::heap::<FB>())
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+
+    // Draw a rect at rows 1-2
+    let area = Rectangle::new(Point::new(1, 1), Size::new(2, 2));
+    display.fill_solid(&area, Rgb565::RED).unwrap();
+
+    log.borrow_mut().clear();
+    display.flush().unwrap();
+
+    let calls = log.borrow();
+    // CASET: full width (0..3)
+    assert!(matches!(&calls[0], Call::CommandWithData(0x2A, d) if d == &[0, 0, 0, 3]));
+    // RASET: rows 1..2
+    assert!(matches!(&calls[1], Call::CommandWithData(0x2B, d) if d == &[0, 1, 0, 2]));
+    // Pixels: 2 rows * 4 pixels * 2 bytes = 16 bytes
+    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 16));
+}
+
+#[test]
+fn flush_resets_dirty_after_flush() {
+    let size = DisplaySize::new(4, 4);
+    const FB: usize = 4 * 4 * 2;
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .buffered::<Rgb565>(Framebuffer::heap::<FB>())
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+
+    display
+        .fill_solid(
+            &Rectangle::new(Point::new(0, 0), Size::new(2, 2)),
+            Rgb565::RED,
+        )
+        .unwrap();
+    display.flush().unwrap();
+
+    // Second flush should be a no-op
+    log.borrow_mut().clear();
+    display.flush().unwrap();
+    assert!(
+        log.borrow().is_empty(),
+        "second flush should be a no-op after reset"
+    );
+}
+
+#[test]
+fn clear_marks_entire_display_dirty() {
+    let size = DisplaySize::new(4, 4);
+    const FB: usize = 4 * 4 * 2;
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .buffered::<Rgb565>(Framebuffer::heap::<FB>())
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+
+    display.clear(Rgb565::BLACK).unwrap();
+
+    log.borrow_mut().clear();
+    display.flush().unwrap();
+
+    let calls = log.borrow();
+    // CASET: full width
+    assert!(matches!(&calls[0], Call::CommandWithData(0x2A, d) if d == &[0, 0, 0, 3]));
+    // RASET: full height (0..3)
+    assert!(matches!(&calls[1], Call::CommandWithData(0x2B, d) if d == &[0, 0, 0, 3]));
+    // Pixels: entire framebuffer 4*4*2 = 32
+    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 32));
+}
+
+#[test]
+fn draw_iter_tracks_dirty_rows() {
+    let size = DisplaySize::new(4, 4);
+    const FB: usize = 4 * 4 * 2;
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .buffered::<Rgb565>(Framebuffer::heap::<FB>())
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+
+    // Draw pixels at y=1 and y=3
+    display
+        .draw_iter([
+            Pixel(Point::new(0, 1), Rgb565::RED),
+            Pixel(Point::new(0, 3), Rgb565::BLUE),
+        ])
+        .unwrap();
+
+    log.borrow_mut().clear();
+    display.flush().unwrap();
+
+    let calls = log.borrow();
+    // RASET: rows 1..3
+    assert!(matches!(&calls[1], Call::CommandWithData(0x2B, d) if d == &[0, 1, 0, 3]));
+    // Pixels: 3 rows * 4 pixels * 2 bytes = 24
+    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 24));
+}
+
+#[test]
+fn multiple_draws_expand_dirty_band() {
+    let size = DisplaySize::new(4, 4);
+    const FB: usize = 4 * 4 * 2;
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .buffered::<Rgb565>(Framebuffer::heap::<FB>())
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+
+    // First draw at row 0
+    display
+        .fill_solid(
+            &Rectangle::new(Point::new(0, 0), Size::new(1, 1)),
+            Rgb565::RED,
+        )
+        .unwrap();
+    // Second draw at row 3
+    display
+        .fill_solid(
+            &Rectangle::new(Point::new(0, 3), Size::new(1, 1)),
+            Rgb565::BLUE,
+        )
+        .unwrap();
+
+    log.borrow_mut().clear();
+    display.flush().unwrap();
+
+    let calls = log.borrow();
+    // RASET: rows 0..3 (union of both draws)
+    assert!(matches!(&calls[1], Call::CommandWithData(0x2B, d) if d == &[0, 0, 0, 3]));
+    // Pixels: 4 rows * 4 pixels * 2 bytes = 32
+    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 32));
+}
+
+#[test]
+fn full_flush_sends_everything() {
+    let size = DisplaySize::new(4, 4);
+    const FB: usize = 4 * 4 * 2;
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .buffered::<Rgb565>(Framebuffer::heap::<FB>())
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+
+    // Draw only at row 2
+    display
+        .fill_solid(
+            &Rectangle::new(Point::new(0, 2), Size::new(1, 1)),
+            Rgb565::RED,
+        )
+        .unwrap();
+
+    log.borrow_mut().clear();
+    display.full_flush().unwrap();
+
+    let calls = log.borrow();
+    // full_flush ignores dirty: sends full display
+    assert!(matches!(&calls[0], Call::CommandWithData(0x2A, d) if d == &[0, 0, 0, 3]));
+    assert!(matches!(&calls[1], Call::CommandWithData(0x2B, d) if d == &[0, 0, 0, 3]));
+    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 32));
+}
+
+#[test]
+fn partial_flush_sends_rows_directly() {
+    let size = DisplaySize::new(4, 4);
+    const FB: usize = 4 * 4 * 2;
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .buffered::<Rgb565>(Framebuffer::heap::<FB>())
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+
+    log.borrow_mut().clear();
+    // Partial flush of a 2x2 region at (1,1)-(2,2)
+    display.partial_flush(1, 2, 1, 2).unwrap();
+
+    let calls = log.borrow();
+    // CASET + RASET + 2 row sends (one per row)
+    assert_eq!(calls.len(), 4);
+    // Each row: 2 pixels * 2 bytes = 4 bytes
+    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 4));
+    assert!(matches!(&calls[3], Call::Pixels(p) if p.len() == 4));
+}
+
+#[test]
+fn mark_dirty_for_direct_framebuffer_writes() {
+    let size = DisplaySize::new(4, 4);
+    const FB: usize = 4 * 4 * 2;
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .buffered::<Rgb565>(Framebuffer::heap::<FB>())
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+
+    // Write directly to framebuffer
+    let fb = display.framebuffer_mut();
+    fb[0] = 0xFF;
+    // Mark rows 2-3 dirty
+    display.mark_dirty(2, 3);
+
+    log.borrow_mut().clear();
+    display.flush().unwrap();
+
+    let calls = log.borrow();
+    // RASET: rows 2..3
+    assert!(matches!(&calls[1], Call::CommandWithData(0x2B, d) if d == &[0, 2, 0, 3]));
+    // Pixels: 2 rows * 4 pixels * 2 bytes = 16
+    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 16));
+}
+
+#[test]
+fn is_clean_reflects_state() {
+    let size = DisplaySize::new(4, 4);
+    const FB: usize = 4 * 4 * 2;
+
+    let mut display = St77916::builder(MockInterface::new(), MockReset, size)
+        .buffered::<Rgb565>(Framebuffer::heap::<FB>())
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+
+    assert!(display.is_clean());
+
+    display
+        .fill_solid(
+            &Rectangle::new(Point::new(0, 0), Size::new(1, 1)),
+            Rgb565::RED,
+        )
+        .unwrap();
+    assert!(!display.is_clean());
+
+    display.flush().unwrap();
+    assert!(display.is_clean());
+}
