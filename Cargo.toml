@@ -6,6 +6,8 @@ description = "A Rust driver for the ST77916 TFT-LCD display controller"
 license = "MIT OR Apache-2.0"
 keywords = ["embedded", "embedded-graphics", "display", "st77916", "no_std", "driver"]
 categories = ["embedded", "graphics", "embedded-graphics"]
+repository = "https://github.com/goyox86/st77916"
+homepage = "https://github.com/goyox86/st77916"
 
 [dependencies]
 embedded-hal = "1.0.0"
