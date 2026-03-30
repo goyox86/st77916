@@ -1,7 +1,10 @@
-use crate::{
-    Buffered, ControllerInterface, DoubleBuffered, DriverError, ResetInterface, St77916,
-    St77916Color, Unbuffered,
-};
+//! `DrawTarget` implementations for all buffered modes.
+
+extern crate alloc;
+
+use super::buffering::{Buffered, DoubleBuffered, Unbuffered};
+use super::St77916Color;
+use crate::{ControllerInterface, DriverError, ResetInterface, St77916};
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::prelude::*;
 use embedded_graphics_core::primitives::Rectangle;
@@ -147,7 +150,7 @@ where
 }
 
 // ===========================================================================
-// Unbuffered DrawTarget — sends pixels directly to the display, no buffer
+// Unbuffered DrawTarget — sends pixels directly to the display
 // ===========================================================================
 
 impl<IFACE, RST, COLOR> DrawTarget for St77916<IFACE, RST, Unbuffered<COLOR>>
@@ -203,12 +206,9 @@ where
         let skip_right = (area_w as i32 - (x1 - area.top_left.x)) as usize;
         let skip_top = ((y0 - area.top_left.y) as usize) * area_w;
 
-        // Set window for the entire clipped region, then stream row by row
         self.set_window(x0 as u16, y0 as u16, (x1 - 1) as u16, (y1 - 1) as u16)?;
 
         let mut iter = colors.into_iter();
-
-        // Encode a row at a time into a stack/heap buffer and send it
         let row_bytes = clipped_w * bpp;
         let mut row_buf = alloc::vec![0u8; row_bytes];
 
@@ -284,6 +284,17 @@ where
         }
 
         Ok(())
+    }
+}
+
+impl<IFACE, RST, COLOR> OriginDimensions for St77916<IFACE, RST, Unbuffered<COLOR>>
+where
+    IFACE: ControllerInterface,
+    RST: ResetInterface,
+    COLOR: St77916Color,
+{
+    fn size(&self) -> Size {
+        Size::new(self.config.width as u32, self.config.height as u32)
     }
 }
 
@@ -395,17 +406,6 @@ where
 }
 
 impl<IFACE, RST, COLOR> OriginDimensions for St77916<IFACE, RST, DoubleBuffered<COLOR>>
-where
-    IFACE: ControllerInterface,
-    RST: ResetInterface,
-    COLOR: St77916Color,
-{
-    fn size(&self) -> Size {
-        Size::new(self.config.width as u32, self.config.height as u32)
-    }
-}
-
-impl<IFACE, RST, COLOR> OriginDimensions for St77916<IFACE, RST, Unbuffered<COLOR>>
 where
     IFACE: ControllerInterface,
     RST: ResetInterface,

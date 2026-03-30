@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.1] - 2026-03-30
+
+### Added
+
+- `embedded-graphics` cargo feature (on by default) gating all
+  `embedded-graphics-core` dependencies, `DrawTarget` implementations,
+  buffering modes (`Buffered`, `DoubleBuffered`, `Unbuffered`), and the
+  `St77916Color` trait.
+- `DriverResult<T, IFACE, RST>` type alias for cleaner function signatures.
+- Tests for double-buffered mode, sleep, display on/off, MADCTL, and
+  brightness.
+
+### Changed
+
+- `embedded-graphics-core` is now an optional dependency.
+- Color trait, buffer types, builder transitions, and `DrawTarget` impls moved
+  from `lib.rs` into a dedicated `embedded_graphics` module with a single
+  feature gate.
+
+## [0.1.0] - 2026-03-23
+
+### Added
+
+- Initial release.
+- Core driver: `ControllerInterface`, `ResetInterface` traits, builder pattern,
+  `set_window`, `send_pixels`, sleep, MADCTL, brightness.
+- Full ST77916 command set from the datasheet (V1.0, Sitronix, 2022/08).
+- Three buffering modes: unbuffered, single-buffered with dirty band tracking,
+  double-buffered.
+- `DrawTarget` implementations for all buffered modes.
+- `St77916Color` trait with optimized impls for Rgb565, Rgb888, Gray8.
+- `Framebuffer` type supporting static and heap allocation.
+- Comprehensive test suite.

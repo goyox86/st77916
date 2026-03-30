@@ -1,7 +1,7 @@
 [package]
 edition = "2024"
 name = "st77916"
-version = "0.1.0"
+version = "0.1.1"
 description = "A Rust driver for the ST77916 TFT-LCD display controller"
 license = "MIT OR Apache-2.0"
 keywords = ["embedded", "driver", "display", "st77916", "no_std"]
@@ -11,7 +11,13 @@ homepage = "https://github.com/goyox86/st77916"
 readme = "README.md"
 exclude = ["Cargo.lock", ".gitignore"]
 
+[features]
+default = ["embedded-graphics"]
+embedded-graphics = ["dep:embedded-graphics-core"]
+
 [dependencies]
 embedded-hal = "1.0.0"
+embedded-graphics-core = { version = "0.4.1", optional = true }
+
+[dev-dependencies]
 embedded-graphics = "0.8.2"
-embedded-graphics-core = "0.4.1"

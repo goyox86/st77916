@@ -1,3 +1,5 @@
+#![cfg(feature = "embedded-graphics")]
+
 extern crate alloc;
 
 use embedded_graphics::pixelcolor::{Gray8, Rgb565, Rgb888};
@@ -849,4 +851,114 @@ fn is_clean_reflects_state() {
 
     display.flush().unwrap();
     assert!(display.is_clean());
+}
+
+// ---------------------------------------------------------------------------
+// Double-buffered
+// ---------------------------------------------------------------------------
+
+#[test]
+fn double_buffered_build() {
+    let size = DisplaySize::new(4, 4);
+    const FB: usize = 4 * 4 * 2;
+
+    let display = St77916::builder(MockInterface::new(), MockReset, size)
+        .double_buffered::<Rgb565>(Framebuffer::heap::<FB>(), Framebuffer::heap::<FB>())
+        .build(ColorMode::Rgb565, &mut NoDelay);
+    assert!(display.is_ok());
+}
+
+#[test]
+fn double_buffered_swap_and_flush() {
+    let size = DisplaySize::new(4, 4);
+    const FB: usize = 4 * 4 * 2;
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .double_buffered::<Rgb565>(Framebuffer::heap::<FB>(), Framebuffer::heap::<FB>())
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+
+    display.clear(Rgb565::RED).unwrap();
+
+    display.swap_buffers();
+    log.borrow_mut().clear();
+    display.flush_front().unwrap();
+
+    let calls = log.borrow();
+    assert!(matches!(&calls[0], Call::CommandWithData(0x2A, _)));
+    assert!(matches!(&calls[1], Call::CommandWithData(0x2B, _)));
+    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 32));
+}
+
+// ---------------------------------------------------------------------------
+// Power management
+// ---------------------------------------------------------------------------
+
+#[test]
+fn sleep_in_out() {
+    let size = DisplaySize::new(4, 4);
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+
+    log.borrow_mut().clear();
+    display.sleep_in(&mut NoDelay).unwrap();
+    display.sleep_out(&mut NoDelay).unwrap();
+
+    let calls = log.borrow();
+    assert!(matches!(&calls[0], Call::Command(0x10)));
+    assert!(matches!(&calls[1], Call::Command(0x11)));
+}
+
+#[test]
+fn display_on_off() {
+    let size = DisplaySize::new(4, 4);
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+
+    log.borrow_mut().clear();
+    display.display_off().unwrap();
+    display.display_on().unwrap();
+
+    let calls = log.borrow();
+    assert!(matches!(&calls[0], Call::Command(0x28)));
+    assert!(matches!(&calls[1], Call::Command(0x29)));
+}
+
+#[test]
+fn set_madctl() {
+    let size = DisplaySize::new(4, 4);
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+
+    log.borrow_mut().clear();
+    display.set_madctl(0x78).unwrap();
+
+    let calls = log.borrow();
+    assert!(matches!(&calls[0], Call::CommandWithData(0x36, d) if d == &[0x78]));
+}
+
+#[test]
+fn set_brightness() {
+    let size = DisplaySize::new(4, 4);
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+
+    log.borrow_mut().clear();
+    display.set_brightness(0xFF).unwrap();
+
+    let calls = log.borrow();
+    assert!(matches!(&calls[0], Call::CommandWithData(0x51, d) if d == &[0xFF]));
 }

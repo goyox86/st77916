@@ -90,10 +90,10 @@ pub const DISPOFF: u8 = 0x28;
 /// Display On (p.171)
 pub const DISPON: u8 = 0x29;
 
-/// Column Address Set (p.172) — 4 params: XS[15:8], XS[7:0], XE[15:8], XE[7:0]
+/// Column Address Set (p.172) — 4 params: `XS[15:8]`, `XS[7:0]`, `XE[15:8]`, `XE[7:0]`
 pub const CASET: u8 = 0x2A;
 
-/// Row Address Set (p.173) — 4 params: YS[15:8], YS[7:0], YE[15:8], YE[7:0]
+/// Row Address Set (p.173) — 4 params: `YS[15:8]`, `YS[7:0]`, `YE[15:8]`, `YE[7:0]`
 pub const RASET: u8 = 0x2B;
 
 /// Memory Write (p.175)
@@ -207,52 +207,52 @@ pub const RDID3: u8 = 0xDC;
 // ---------------------------------------------------------------------------
 
 /// VRHP Set (p.217) — Positive gamma source driver voltage.
-/// Parameter: VRHP[6:0] → VAP(GVDD) = 3.650V + VRHP * 0.025V + vcom_offset
+/// Parameter: `VRHP[6:0]` → VAP(GVDD) = 3.650V + VRHP * 0.025V + vcom_offset
 pub const VRHPS: u8 = 0xB0;
 
 /// VRHN Set (p.220) — Negative gamma source driver voltage.
-/// Parameter: VRHN[6:0] → VAN(GVCL) = -(1.875V + VRHN * 0.025V + vcom_offset)
+/// Parameter: `VRHN[6:0]` → VAN(GVCL) = -(1.875V + VRHN * 0.025V + vcom_offset)
 pub const VRHNS: u8 = 0xB1;
 
 /// VCOM GND Set (p.222) — Feed-through voltage compensation.
-/// Parameter: VCM[6:0] → VSF = 0.100V + VCM * 0.025V (range 0.1V–2.2V)
+/// Parameter: `VCM[6:0]` → VSF = 0.100V + VCM * 0.025V (range 0.1V–2.2V)
 pub const VCOMS: u8 = 0xB2;
 
 /// GVDD/GVEE Set (p.224) — Gamma OP power set.
-/// Parameter byte: GVEE_AD[3:0] (high nibble) | GVDD_AD[3:0] (low nibble)
+/// Parameter byte: `GVEE_AD[3:0]` (high nibble) | `GVDD_AD[3:0]` (low nibble)
 ///   GVDD_AD: positive gamma OP voltage (5.5V–7.0V)
 ///   GVEE_AD: negative gamma OP voltage (-3.4V to -4.9V)
 pub const GAMOPPS: u8 = 0xB4;
 
 /// STEP SET1 (p.225) — AVCL and AVDD voltage settings.
-/// Parameter byte: AVCLS[2:0] (high bits) | AVDDS[2:0] (low bits)
+/// Parameter byte: `AVCLS[2:0]` (high bits) | `AVDDS[2:0]` (low bits)
 ///   AVCLS: AVCL voltage (-3.08V to -5.00V)
 ///   AVDDS: AVDD voltage (5.52V to 6.99V)
 pub const STEP14S: u8 = 0xB5;
 
 /// STEP SET2 (p.227) — VGL and VGH/VGHS voltage settings.
-/// Parameter byte: VGLS[3:0] (high nibble) | VGHS[3:0] (low nibble)
+/// Parameter byte: `VGLS[3:0]` (high nibble) | `VGHS[3:0]` (low nibble)
 ///   VGLS: VGL voltage (-6.80V to -12.75V)
 ///   VGHS: VGH/VGHS voltage (7.5V to 17.0V)
 pub const STEP23S: u8 = 0xB6;
 
 /// SVDD_SVCL_SET (p.228) — SVDD and SVCL voltage settings.
-/// Parameter byte: SELN[2:0] (high bits) | SELP[1:0] (low bits)
+/// Parameter byte: `SELN[2:0]` (high bits) | `SELP[1:0]` (low bits)
 ///   SELN: SVCL voltage (-3.346V to -4.788V)
 ///   SELP: SVDD voltage (6.243V to 6.794V)
 pub const SBSTS: u8 = 0xB7;
 
 /// TCON_SET (p.230) — Timing controller settings.
-/// Parameter byte: GATE_TUNE[2:0] | NLINE[1:0]
+/// Parameter byte: `GATE_TUNE[2:0]` | `NLINE[1:0]`
 ///   NLINE: dot inversion select (1/2/4 line)
 pub const TCONS: u8 = 0xBA;
 
 /// RGB_VBP (p.231) — RGB vertical back porch.
-/// Parameter: VBP[6:0]
+/// Parameter: `VBP[6:0]`
 pub const RGBVBP: u8 = 0xBB;
 
 /// RGB_HBP (p.231) — RGB horizontal back porch.
-/// Parameter: HBP[6:0]
+/// Parameter: `HBP[6:0]`
 pub const RGBHBP: u8 = 0xBC;
 
 /// RGB_SET (p.232) — RGB interface configuration.
@@ -260,15 +260,15 @@ pub const RGBHBP: u8 = 0xBC;
 pub const RGBSET: u8 = 0xBD;
 
 /// Frame Rate Control A1 in Normal Mode (p.235)
-/// Parameters: NLA, BPFPA[12:0]
+/// Parameters: NLA, `BPFPA[12:0]`
 pub const FRCTRA1: u8 = 0xC0;
 
 /// Frame Rate Control A2 in Normal Mode (p.236)
-/// Parameter: BPFPA[7:0]
+/// Parameter: `BPFPA[7:0]`
 pub const FRCTRA2: u8 = 0xC1;
 
 /// Frame Rate Control A3 in Normal Mode (p.236)
-/// Parameter: RTNA[7:0]
+/// Parameter: `RTNA[7:0]`
 pub const FRCTRA3: u8 = 0xC2;
 
 /// Frame Rate Control B1 in Idle Mode (p.239)
@@ -281,15 +281,15 @@ pub const FRCTRB2: u8 = 0xC4;
 pub const FRCTRB3: u8 = 0xC5;
 
 /// Power Control A1 in Normal Mode (p.244)
-/// Parameter: DCA3[1:0], DCA2S[1:0], DCA2[1:0], DCA1[1:0]
+/// Parameter: `DCA3[1:0]`, `DCA2S[1:0]`, `DCA2[1:0]`, `DCA1[1:0]`
 pub const PWRCTRA1: u8 = 0xC6;
 
 /// Power Control A2 in Normal Mode (p.245)
-/// Parameter: APA[2:0], SAPA[1:0], DCA4[1:0]
+/// Parameter: `APA[2:0]`, `SAPA[1:0]`, `DCA4[1:0]`
 pub const PWRCTRA2: u8 = 0xC7;
 
 /// Power Control A3 in Normal Mode (p.246)
-/// Parameter: CLK_SNA[1:0], CLK_SPA[1:0], CLK_HYA[1:0]
+/// Parameter: `CLK_SNA[1:0]`, `CLK_SPA[1:0]`, `CLK_HYA[1:0]`
 pub const PWRCTRA3: u8 = 0xC8;
 
 /// Power Control B1 in Idle Mode (p.247)
@@ -306,23 +306,23 @@ pub const PWRCTRB3: u8 = 0xCB;
 pub const DSTBDSLP: u8 = 0xCF;
 
 /// Resolution Set 1 (p.253) — Gate/source resolution, dual-gate enable.
-/// Parameter: DUAL_EN, SSI, X_RES[8], Y_RES[10:8]
+/// Parameter: DUAL_EN, SSI, `X_RES[8]`, `Y_RES[10:8]`
 pub const RESSET1: u8 = 0xD0;
 
 /// Resolution Set 2 (p.254)
-/// Parameter: X_RES[7:0]
+/// Parameter: `X_RES[7:0]`
 pub const RESSET2: u8 = 0xD1;
 
 /// Resolution Set 3 (p.255)
-/// Parameter: Y_RES[7:0]
+/// Parameter: `Y_RES[7:0]`
 pub const RESSET3: u8 = 0xD2;
 
 /// VCOM Offset Set (p.255) — Flicker adjustment.
-/// Parameter: VMF[6:0]
+/// Parameter: `VMF[6:0]`
 pub const VCMOFSET: u8 = 0xDD;
 
 /// VCOM Offset New Set (p.256) — Updated flicker adjustment.
-/// Parameter: VMF_NEW[6:0]
+/// Parameter: `VMF_NEW[6:0]`
 pub const VCMOFNSET: u8 = 0xDE;
 
 /// Positive Voltage Gamma Control (p.257)

@@ -1,11 +1,11 @@
 # st77916
 
 A `no_std` Rust driver for the **Sitronix ST77916** TFT-LCD display controller
-(360×390, 262K color) with `embedded-graphics` support.
+(360x390, 262K color).
 
 The ST77916 is found in round and square LCD modules driven over QSPI, SPI, or
 parallel interfaces. It is used in boards such as the
-**Waveshare ESP32-S3 Knob Touch LCD 1.8"** (360×360, QSPI).
+**Waveshare ESP32-S3 Knob Touch LCD 1.8"** (360x360, QSPI).
 
 ## Features
 
@@ -13,8 +13,9 @@ parallel interfaces. It is used in boards such as the
   QSPI, SPI, parallel, or any other bus.
 - Generic over reset pin — GPIO, I2C expander, or any other mechanism via
   `ResetInterface`.
-- **Three buffering modes** selected at compile-time via a generic parameter:
-  - **Unbuffered** (default) — caller owns pixel data, streams via `send_pixels()`.
+- **Three buffering modes** selected at compile-time via a generic parameter
+  (requires the `embedded-graphics` feature):
+  - **Unbuffered DrawTarget** — zero RAM, each draw is a hardware transaction.
   - **Single-buffered** — internal framebuffer with `DrawTarget` support and
     automatic dirty band tracking (only changed rows are flushed).
   - **Double-buffered** — two framebuffers for overlapping render and flush on
@@ -22,17 +23,34 @@ parallel interfaces. It is used in boards such as the
 - Builder pattern with `with_init_commands()` for vendor-specific panel init
   sequences.
 - Static or heap-allocated framebuffer.
-- `embedded-graphics` `DrawTarget` implementation with optimized `fill_solid`,
-  `fill_contiguous`, and `clear`.
 - RGB565, RGB888, and Gray8 color formats.
 - Full ST77916 command set from the datasheet (V1.0, Sitronix, 2022/08).
 
+## Cargo features
+
+| Feature              | Default | Description                                            |
+| -------------------- | ------- | ------------------------------------------------------ |
+| `embedded-graphics`  | **yes** | `DrawTarget` support, buffering modes, color trait      |
+
+Without the feature the crate provides the core driver (commands, `set_window`,
+`send_pixels`, sleep, MADCTL, brightness) with zero dependency on
+`embedded-graphics-core`.
+
+```toml
+# Default — includes embedded-graphics integration
+[dependencies]
+st77916 = "0.1"
+
+# Without embedded-graphics (raw driver only)
+[dependencies]
+st77916 = { version = "0.1", default-features = false }
+```
+
 ## Usage
 
-### Unbuffered (default)
+### Unbuffered (no `DrawTarget`)
 
-The caller owns the pixel data and streams it directly. No `DrawTarget` support
-unless `.unbuffered::<COLOR>()` is called on the builder.
+The caller owns the pixel data and streams it directly.
 
 ```rust,ignore
 use st77916::{St77916, DisplaySize, ColorMode};
@@ -55,6 +73,8 @@ write to RAM; `flush()` sends only the changed rows to the display.
 ```rust,ignore
 use st77916::{St77916, DisplaySize, ColorMode, Framebuffer, framebuffer_size};
 use embedded_graphics::pixelcolor::Rgb565;
+use embedded_graphics::prelude::*;
+use embedded_graphics::primitives::{Circle, PrimitiveStyle};
 
 const SIZE: DisplaySize = DisplaySize::new(360, 360);
 const FB_SIZE: usize = framebuffer_size(SIZE, ColorMode::Rgb565);
@@ -63,10 +83,6 @@ let mut display = St77916::builder(qspi_interface, gpio_reset, SIZE)
     .with_init_commands(&PANEL_INIT_SEQUENCE)
     .buffered::<Rgb565>(Framebuffer::heap::<FB_SIZE>())
     .build(ColorMode::Rgb565, &mut delay)?;
-
-// Draw with embedded-graphics
-use embedded_graphics::prelude::*;
-use embedded_graphics::primitives::{Circle, PrimitiveStyle};
 
 Circle::new(Point::new(100, 100), 50)
     .into_styled(PrimitiveStyle::with_fill(Rgb565::RED))
@@ -101,16 +117,9 @@ let mut display = St77916::builder(qspi_interface, gpio_reset, SIZE)
     )
     .build(ColorMode::Rgb565, &mut delay)?;
 
-// Typical frame loop:
 loop {
-    // Draw into back buffer via DrawTarget...
     render_scene(&mut display);
-
-    // Swap: back becomes front
     display.swap_buffers();
-
-    // Flush front buffer (can overlap with next frame's render
-    // if the interface supports non-blocking DMA)
     display.flush_front()?;
 }
 ```
@@ -123,12 +132,12 @@ modified rows.
 
 ```rust,ignore
 let fb = display.framebuffer_mut();
-fb[0..720].fill(0xFF); // Write to first row (360 pixels × 2 bytes)
+fb[0..720].fill(0xFF); // Write to first row (360 pixels x 2 bytes)
 display.mark_dirty(0, 0); // Mark row 0 as dirty
 display.flush()?;
 ```
 
-## Dirty Band Tracking
+## Dirty band tracking
 
 The single-buffered mode automatically tracks which rows have been modified by
 `DrawTarget` operations (`draw_iter`, `fill_solid`, `fill_contiguous`, `clear`).
@@ -145,7 +154,7 @@ can reduce flush time from ~12ms (full screen) to <1ms.
 Use `full_flush()` to bypass dirty tracking when needed (e.g. after wake from
 sleep or direct framebuffer writes without `mark_dirty()`).
 
-## QSPI Protocol
+## QSPI protocol
 
 The ST77916 QSPI interface (datasheet Section 8.8.5) uses:
 
@@ -156,9 +165,6 @@ The ST77916 QSPI interface (datasheet Section 8.8.5) uses:
 | `0x0B` | FAST READ | Single-line read with dummy byte                      |
 
 Address format: `[0x00, command_byte, 0x00]` (24-bit).
-
-This is the same framing used by the SH8601 and other similar controllers,
-so a QSPI implementation written for one will work with the other.
 
 ## Datasheet
 
@@ -172,8 +178,7 @@ This crate is heavily inspired by
 [theembeddedrustacean/sh8601-rs](https://github.com/theembeddedrustacean/sh8601-rs).
 The trait-based architecture (`ControllerInterface`, `ResetInterface`), builder
 pattern, framebuffer design, and `embedded-graphics` integration all follow the
-patterns established in that crate. Many thanks to the author for the excellent
-reference implementation.
+patterns established in that crate.
 
 ## License
 
