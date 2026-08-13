@@ -44,6 +44,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "embedded-graphics-readback"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "91d631e77f61bf46c2f1ac3f77006591bd9fae90aa4d7220e2b4a0fd58db8f60"
+dependencies = [
+ "embedded-graphics-core",
+]
+
+[[package]]
 name = "embedded-hal"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -79,5 +88,6 @@ version = "0.1.1"
 dependencies = [
  "embedded-graphics",
  "embedded-graphics-core",
+ "embedded-graphics-readback",
  "embedded-hal",
 ]
