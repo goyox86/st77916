@@ -34,8 +34,7 @@ use crate::{
 ///
 /// The trait provides default `fill_row` and `fill_buf` methods that fill
 /// memory by repeating `encode()`. Color types can override these for faster
-/// fills — for example, [`Rgb565`] detects uniform high/low bytes and uses
-/// `buf.fill()` for a single-byte memset when possible.
+/// fills — for example, [`Rgb565`] stores two pixels per 32-bit word.
 pub trait St77916Color: PixelColor + Copy {
     const BYTES_PER_PIXEL: usize;
 
@@ -77,17 +76,29 @@ impl St77916Color for Rgb565 {
         Rgb565::from(RawU16::new(((bytes[0] as u16) << 8) | bytes[1] as u16))
     }
 
-    fn fill_buf(color: Self, buf: &mut [u8]) {
-        let raw = RawU16::from(color).into_inner();
-        let hi = (raw >> 8) as u8;
-        let lo = raw as u8;
-        if hi == lo {
-            buf.fill(hi);
-        } else {
-            for chunk in buf.chunks_exact_mut(2) {
-                chunk[0] = hi;
-                chunk[1] = lo;
-            }
+    /// Stores two pixels per aligned 32-bit word rather than a byte at a
+    /// time; a colour of two equal bytes is a byte fill.
+    fn fill_row(color: Self, row: &mut [u8]) {
+        let mut px = [0u8; 2];
+        color.encode(&mut px);
+        // Whole pixels only, as the per-pixel fill writes.
+        let len = row.len() & !1;
+        let row = &mut row[..len];
+        if px[0] == px[1] {
+            row.fill(px[0]);
+            return;
+        }
+        // SAFETY: any four bytes are a valid `u32`.
+        let (head, words, tail) = unsafe { row.align_to_mut::<u32>() };
+        // Byte `i` of the row is `px[i % 2]`.
+        for (i, b) in head.iter_mut().enumerate() {
+            *b = px[i & 1];
+        }
+        let (a, b) = (px[head.len() & 1], px[(head.len() + 1) & 1]);
+        words.fill(u32::from_ne_bytes([a, b, a, b]));
+        // Words are an even number of bytes, so the tail starts like them.
+        for (i, t) in tail.iter_mut().enumerate() {
+            *t = if i & 1 == 0 { a } else { b };
         }
     }
 }
@@ -291,5 +302,42 @@ where
             delay,
             color,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The per-pixel fill `Rgb565::fill_row` replaces.
+    fn fill_per_pixel(color: Rgb565, row: &mut [u8]) {
+        let mut px = [0u8; 2];
+        color.encode(&mut px);
+        for chunk in row.as_chunks_mut::<2>().0 {
+            *chunk = px;
+        }
+    }
+
+    #[test]
+    fn rgb565_fill_row_writes_what_the_per_pixel_fill_writes() {
+        // Red, teal, and 0x2121, whose two bytes match.
+        let colors = [
+            Rgb565::new(31, 0, 0),
+            Rgb565::new(0, 63, 31),
+            Rgb565::new(4, 9, 1),
+            Rgb565::BLACK,
+        ];
+        for color in colors {
+            // Every start mod 4 and every length, odd ones included.
+            for start in 0..8 {
+                for len in 0..=24 {
+                    let mut want = [0xA5u8; 40];
+                    let mut got = want;
+                    fill_per_pixel(color, &mut want[start..start + len]);
+                    Rgb565::fill_row(color, &mut got[start..start + len]);
+                    assert_eq!(got, want, "{color:?} from byte {start}, {len} bytes");
+                }
+            }
+        }
     }
 }
