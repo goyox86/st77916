@@ -17,7 +17,7 @@ parallel interfaces. It is used in boards such as the
   (requires the `embedded-graphics` feature):
   - **Unbuffered DrawTarget** — zero RAM, each draw is a hardware transaction.
   - **Single-buffered** — internal framebuffer with `DrawTarget` support and
-    automatic dirty band tracking (only changed rows are flushed).
+    automatic dirty rectangle tracking (only the changed rectangle is flushed).
   - **Double-buffered** — two framebuffers for overlapping render and flush on
     hardware with separate CPU/DMA memory buses.
 - Builder pattern with `with_init_commands()` for vendor-specific panel init
@@ -137,15 +137,16 @@ display.mark_dirty(0, 0); // Mark row 0 as dirty
 display.flush()?;
 ```
 
-## Dirty band tracking
+## Dirty rectangle tracking
 
-The single-buffered mode automatically tracks which rows have been modified by
+The single-buffered mode automatically tracks the rectangle modified by
 `DrawTarget` operations (`draw_iter`, `fill_solid`, `fill_contiguous`, `clear`).
 When `flush()` is called:
 
 - If nothing changed since the last flush, it returns immediately (no SPI traffic).
-- Otherwise, only the contiguous band of modified rows is sent — a single
-  `set_window` + `send_pixels` call with no allocation.
+- Otherwise, only that rectangle is sent, with no allocation: one
+  `send_pixels` call when it spans whole rows, otherwise its rows gathered
+  into 2 KB `send_pixels` calls.
 
 This is transparent to all callers — the `DrawTarget` API is unchanged. For UIs
 where only a small region updates each frame (e.g. a clock or status bar), this

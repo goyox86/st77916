@@ -22,8 +22,9 @@
 //! ## Single-buffered with dirty tracking
 //!
 //! The recommended mode for most applications. All `DrawTarget` operations
-//! automatically track which rows were modified. [`flush()`](St77916::flush)
-//! sends only the dirty band — a single contiguous slice with no allocation.
+//! automatically track the rectangle they modified. [`flush()`](St77916::flush)
+//! sends only that rectangle, with no allocation: one slice when it spans
+//! whole rows, otherwise its rows gathered a few at a time.
 //! If nothing changed, `flush()` is a no-op.
 //!
 //! ```ignore
@@ -35,7 +36,7 @@
 //! Circle::new(Point::new(100, 100), 50)
 //!     .into_styled(PrimitiveStyle::with_fill(Rgb565::RED))
 //!     .draw(&mut display)?;
-//! display.flush()?;  // sends only the affected rows
+//! display.flush()?;  // sends only the affected rectangle
 //! ```
 //!
 //! ## Platform access
