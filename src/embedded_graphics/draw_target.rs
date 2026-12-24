@@ -2,8 +2,8 @@
 
 extern crate alloc;
 
-use super::buffering::{Buffered, DoubleBuffered, Unbuffered};
 use super::St77916Color;
+use super::buffering::{Buffered, DoubleBuffered, Unbuffered};
 use crate::{ControllerInterface, DriverError, ResetInterface, St77916};
 use embedded_graphics_core::draw_target::DrawTarget;
 use embedded_graphics_core::prelude::*;
@@ -31,20 +31,24 @@ where
         let bpp = COLOR::BYTES_PER_PIXEL;
         let stride = self.config.width as usize * bpp;
 
-        let mut y_min: i32 = i32::MAX;
-        let mut y_max: i32 = 0;
+        let (mut x_min, mut x_max) = (i32::MAX, 0);
+        let (mut y_min, mut y_max) = (i32::MAX, 0);
 
         for Pixel(coord, color) in pixels.into_iter() {
             if coord.x >= 0 && coord.x < w && coord.y >= 0 && coord.y < h {
                 let offset = coord.y as usize * stride + coord.x as usize * bpp;
                 color.encode(&mut self.buffer.data[offset..offset + bpp]);
+                x_min = x_min.min(coord.x);
+                x_max = x_max.max(coord.x);
                 y_min = y_min.min(coord.y);
                 y_max = y_max.max(coord.y);
             }
         }
 
         if y_min <= y_max {
-            self.buffer.dirty.mark(y_min as u16, y_max as u16);
+            self.buffer
+                .dirty
+                .mark(x_min as u16, x_max as u16, y_min as u16, y_max as u16);
         }
         Ok(())
     }
@@ -68,7 +72,9 @@ where
             return Ok(());
         }
 
-        self.buffer.dirty.mark(y0 as u16, (y1 - 1) as u16);
+        self.buffer
+            .dirty
+            .mark(x0 as u16, (x1 - 1) as u16, y0 as u16, (y1 - 1) as u16);
 
         let area_w = area.size.width as usize;
         let clipped_w = (x1 - x0) as usize;
@@ -118,7 +124,9 @@ where
             return Ok(());
         }
 
-        self.buffer.dirty.mark(y0 as u16, (y1 - 1) as u16);
+        self.buffer
+            .dirty
+            .mark(x0 as u16, (x1 - 1) as u16, y0 as u16, (y1 - 1) as u16);
 
         let row_bytes = (x1 - x0) * bpp;
         let fb = self.buffer.data.as_mut_slice();
@@ -133,7 +141,9 @@ where
 
     fn clear(&mut self, color: Self::Color) -> Result<(), Self::Error> {
         COLOR::fill_buf(color, &mut self.buffer.data);
-        self.buffer.dirty.mark_all(self.config.height);
+        self.buffer
+            .dirty
+            .mark_all(self.config.width, self.config.height);
         Ok(())
     }
 }

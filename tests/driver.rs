@@ -304,6 +304,217 @@ fn buffered_flush() {
     display.flush().unwrap();
 }
 
+/// An 8x6 buffered display and its call log, cleared after init.
+fn buffered_8x6() -> (
+    St77916<MockInterface, MockReset, st77916::Buffered<Rgb565>>,
+    CallLog,
+) {
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let display = St77916::builder(
+        MockInterface::with_log(&log),
+        MockReset,
+        DisplaySize::new(8, 6),
+    )
+    .buffered::<Rgb565>(Framebuffer::heap::<{ 8 * 6 * 2 }>())
+    .build(ColorMode::Rgb565, &mut NoDelay)
+    .unwrap();
+    log.borrow_mut().clear();
+    (display, log)
+}
+
+/// The window commands for columns `x0..=x1` and rows `y0..=y1`.
+fn window(x0: u8, x1: u8, y0: u8, y1: u8) -> [Call; 2] {
+    [
+        Call::CommandWithData(0x2A, vec![0, x0, 0, x1]),
+        Call::CommandWithData(0x2B, vec![0, y0, 0, y1]),
+    ]
+}
+
+fn red(pixels: usize) -> Call {
+    Call::Pixels([0xF8, 0x00].repeat(pixels))
+}
+
+#[test]
+fn buffered_flush_sends_only_the_changed_columns() {
+    let (mut display, log) = buffered_8x6();
+    let area = Rectangle::new(Point::new(2, 2), Size::new(4, 2));
+    display.fill_solid(&area, Rgb565::RED).unwrap();
+    display.flush().unwrap();
+    let mut want = window(2, 5, 2, 3).to_vec();
+    want.push(red(8));
+    assert_eq!(*log.borrow(), want);
+}
+
+#[test]
+fn buffered_flush_rounds_windows_to_pixel_pairs() {
+    let (mut display, log) = buffered_8x6();
+    let area = Rectangle::new(Point::new(3, 1), Size::new(2, 1));
+    display.fill_solid(&area, Rgb565::RED).unwrap();
+    display.flush().unwrap();
+    let black = [0u8, 0];
+    let mut want = window(2, 5, 0, 1).to_vec();
+    want.push(Call::Pixels(
+        [&black.repeat(5)[..], &[0xF8, 0, 0xF8, 0], &black].concat(),
+    ));
+    assert_eq!(*log.borrow(), want);
+}
+
+/// A buffered display `width` wide and `height` tall, and its call log.
+fn buffered<const FB: usize>(
+    width: u16,
+    height: u16,
+) -> (
+    St77916<MockInterface, MockReset, st77916::Buffered<Rgb565>>,
+    CallLog,
+) {
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let size = DisplaySize::new(width, height);
+    let display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .buffered::<Rgb565>(Framebuffer::heap::<FB>())
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+    log.borrow_mut().clear();
+    (display, log)
+}
+
+#[test]
+fn buffered_flush_widens_three_byte_rows_to_whole_words() {
+    let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let size = DisplaySize::new(8, 2);
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .buffered::<Rgb888>(Framebuffer::heap::<{ 8 * 2 * 3 }>())
+        .build(ColorMode::Rgb666, &mut NoDelay)
+        .unwrap();
+    display
+        .draw_iter([Pixel(Point::new(5, 1), Rgb888::RED)])
+        .unwrap();
+    log.borrow_mut().clear();
+    display.flush().unwrap();
+    // Four pixels are three words; rows go in pairs.
+    let mut want = window(4, 7, 0, 1).to_vec();
+    let mut row1 = vec![0; 12];
+    row1[3] = 0xFF;
+    want.push(Call::Pixels([vec![0; 12], row1].concat()));
+    assert_eq!(*log.borrow(), want);
+}
+
+#[test]
+fn buffered_flush_gathers_rows_into_few_sends() {
+    // 120-byte rows: 17 fit the driver's 2048-byte stage.
+    let (mut display, log) = buffered::<{ 64 * 40 * 2 }>(64, 40);
+    let area = Rectangle::new(Point::new(2, 0), Size::new(60, 40));
+    display.fill_solid(&area, Rgb565::RED).unwrap();
+    display.flush().unwrap();
+    let mut want = vec![
+        Call::CommandWithData(0x2A, vec![0, 2, 0, 61]),
+        Call::CommandWithData(0x2B, vec![0, 0, 0, 39]),
+    ];
+    want.extend([red(17 * 60), red(17 * 60), red(6 * 60)]);
+    assert_eq!(*log.borrow(), want);
+}
+
+#[test]
+fn buffered_flush_sends_rows_wider_than_the_stage_alone() {
+    // 2196-byte rows: wider than the driver's 2048-byte stage.
+    let (mut display, log) = buffered::<{ 1100 * 2 * 2 }>(1100, 2);
+    let area = Rectangle::new(Point::new(2, 0), Size::new(1098, 2));
+    display.fill_solid(&area, Rgb565::RED).unwrap();
+    display.flush().unwrap();
+    let calls = log.borrow();
+    assert_eq!(calls.len(), 4);
+    assert_eq!(calls[2..], [red(1098), red(1098)]);
+}
+
+#[test]
+fn buffered_flush_sends_whole_rows_as_one_slice() {
+    let (mut display, log) = buffered_8x6();
+    let area = Rectangle::new(Point::new(-2, 2), Size::new(12, 2));
+    display.fill_solid(&area, Rgb565::RED).unwrap();
+    display.flush().unwrap();
+    let mut want = window(0, 7, 2, 3).to_vec();
+    want.push(red(16));
+    assert_eq!(*log.borrow(), want);
+}
+
+#[test]
+fn buffered_flush_bounds_every_draw() {
+    let (mut display, log) = buffered_8x6();
+    // Two pixels, a clipped fill and a contiguous fill, partly off screen.
+    display
+        .draw_iter([
+            Pixel(Point::new(5, 3), Rgb565::RED),
+            Pixel(Point::new(9, 0), Rgb565::RED),
+        ])
+        .unwrap();
+    let area = Rectangle::new(Point::new(3, -1), Size::new(1, 2));
+    display.fill_solid(&area, Rgb565::RED).unwrap();
+    let area = Rectangle::new(Point::new(2, 4), Size::new(2, 1));
+    display.fill_contiguous(&area, [Rgb565::RED; 2]).unwrap();
+    display.flush().unwrap();
+    let calls = log.borrow();
+    assert_eq!(calls[..2], window(2, 5, 0, 5));
+    assert_eq!(calls.len(), 3);
+    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 6 * 4 * 2));
+}
+
+#[test]
+fn buffered_draw_iter_bounds_pixels_in_any_order() {
+    let (mut display, log) = buffered_8x6();
+    let at = |x, y| Pixel(Point::new(x, y), Rgb565::RED);
+    display
+        .draw_iter([at(5, 2), at(2, 4), at(4, 1), at(3, 3)])
+        .unwrap();
+    display.flush().unwrap();
+    let calls = log.borrow();
+    assert_eq!(calls[..2], window(2, 5, 0, 5));
+    assert_eq!(calls.len(), 3);
+}
+
+#[test]
+fn buffered_draw_iter_bounds_match_the_pixels() {
+    let mut seed = 1u32;
+    let mut next = |n: i32| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 16) as i32 % n
+    };
+    for _ in 0..2000 {
+        let (mut display, log) = buffered_8x6();
+        let pixels: Vec<_> = (0..1 + next(8))
+            .map(|_| Point::new(next(12) - 2, next(10) - 2))
+            .collect();
+        display
+            .draw_iter(pixels.iter().map(|&p| Pixel(p, Rgb565::RED)))
+            .unwrap();
+        display.flush().unwrap();
+        let on: Vec<_> = pixels
+            .iter()
+            .filter(|p| (0..8).contains(&p.x) && (0..6).contains(&p.y))
+            .collect();
+        let calls = log.borrow();
+        if on.is_empty() {
+            assert!(calls.is_empty(), "{pixels:?}");
+            continue;
+        }
+        let x0 = on.iter().map(|p| p.x).min().unwrap() as u8 & !1;
+        let x1 = on.iter().map(|p| p.x).max().unwrap() as u8 | 1;
+        let y0 = on.iter().map(|p| p.y).min().unwrap() as u8;
+        let y1 = on.iter().map(|p| p.y).max().unwrap() as u8;
+        let (y0, y1) = (y0 & !1, (y1 | 1).min(5));
+        assert_eq!(calls[..2], window(x0, x1, y0, y1), "{pixels:?}");
+    }
+}
+
+#[test]
+fn buffered_marked_rows_flush_whole() {
+    let (mut display, log) = buffered_8x6();
+    display.mark_dirty(4, 5);
+    display.flush().unwrap();
+    let calls = log.borrow();
+    assert_eq!(calls[..2], window(0, 7, 4, 5));
+    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 2 * 8 * 2));
+    assert_eq!(calls.len(), 3);
+}
+
 // ---------------------------------------------------------------------------
 // Buffered: hard_reset
 // ---------------------------------------------------------------------------
@@ -606,7 +817,7 @@ fn flush_skips_when_clean() {
 }
 
 #[test]
-fn flush_sends_only_dirty_band() {
+fn flush_sends_only_the_dirty_rectangle() {
     let size = DisplaySize::new(4, 4);
     const FB: usize = 4 * 4 * 2;
     let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
@@ -616,20 +827,21 @@ fn flush_sends_only_dirty_band() {
         .build(ColorMode::Rgb565, &mut NoDelay)
         .unwrap();
 
-    // Draw a rect at rows 1-2
-    let area = Rectangle::new(Point::new(1, 1), Size::new(2, 2));
+    // Draw a rect at columns 2-3, rows 0-1
+    let area = Rectangle::new(Point::new(2, 0), Size::new(2, 2));
     display.fill_solid(&area, Rgb565::RED).unwrap();
 
     log.borrow_mut().clear();
     display.flush().unwrap();
 
     let calls = log.borrow();
-    // CASET: full width (0..3)
-    assert!(matches!(&calls[0], Call::CommandWithData(0x2A, d) if d == &[0, 0, 0, 3]));
-    // RASET: rows 1..2
-    assert!(matches!(&calls[1], Call::CommandWithData(0x2B, d) if d == &[0, 1, 0, 2]));
-    // Pixels: 2 rows * 4 pixels * 2 bytes = 16 bytes
-    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 16));
+    // CASET: columns 2..3
+    assert!(matches!(&calls[0], Call::CommandWithData(0x2A, d) if d == &[0, 2, 0, 3]));
+    // RASET: rows 0..1
+    assert!(matches!(&calls[1], Call::CommandWithData(0x2B, d) if d == &[0, 0, 0, 1]));
+    // Pixels: 2 rows * 2 pixels * 2 bytes, in one send
+    assert_eq!(calls.len(), 3);
+    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 2 * 2 * 2));
 }
 
 #[test]
@@ -686,7 +898,7 @@ fn clear_marks_entire_display_dirty() {
 }
 
 #[test]
-fn draw_iter_tracks_dirty_rows() {
+fn draw_iter_tracks_the_dirty_rectangle() {
     let size = DisplaySize::new(4, 4);
     const FB: usize = 4 * 4 * 2;
     let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
@@ -708,14 +920,17 @@ fn draw_iter_tracks_dirty_rows() {
     display.flush().unwrap();
 
     let calls = log.borrow();
-    // RASET: rows 1..3
-    assert!(matches!(&calls[1], Call::CommandWithData(0x2B, d) if d == &[0, 1, 0, 3]));
-    // Pixels: 3 rows * 4 pixels * 2 bytes = 24
-    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 24));
+    // CASET: column 0, rounded to the pair 0..1
+    assert!(matches!(&calls[0], Call::CommandWithData(0x2A, d) if d == &[0, 0, 0, 1]));
+    // RASET: rows 1..3, rounded to 0..3
+    assert!(matches!(&calls[1], Call::CommandWithData(0x2B, d) if d == &[0, 0, 0, 3]));
+    // Pixels: 4 rows * 2 pixels * 2 bytes, in one send
+    assert_eq!(calls.len(), 3);
+    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 4 * 2 * 2));
 }
 
 #[test]
-fn multiple_draws_expand_dirty_band() {
+fn multiple_draws_expand_the_dirty_rectangle() {
     let size = DisplaySize::new(4, 4);
     const FB: usize = 4 * 4 * 2;
     let log: CallLog = std::rc::Rc::new(RefCell::new(Vec::new()));
@@ -744,10 +959,13 @@ fn multiple_draws_expand_dirty_band() {
     display.flush().unwrap();
 
     let calls = log.borrow();
+    // CASET: column 0, rounded to the pair 0..1
+    assert!(matches!(&calls[0], Call::CommandWithData(0x2A, d) if d == &[0, 0, 0, 1]));
     // RASET: rows 0..3 (union of both draws)
     assert!(matches!(&calls[1], Call::CommandWithData(0x2B, d) if d == &[0, 0, 0, 3]));
-    // Pixels: 4 rows * 4 pixels * 2 bytes = 32
-    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 32));
+    // Pixels: 4 rows * 2 pixels * 2 bytes, in one send
+    assert_eq!(calls.len(), 3);
+    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 4 * 2 * 2));
 }
 
 #[test]

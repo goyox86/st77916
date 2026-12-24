@@ -177,7 +177,7 @@ where
             init_commands: self.init_commands,
             buffer: Buffered {
                 data: framebuffer,
-                dirty: buffering::DirtyBand::clean(),
+                dirty: buffering::DirtyRect::clean(),
                 _color: PhantomData,
             },
         }
