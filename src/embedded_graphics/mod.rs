@@ -20,7 +20,8 @@ use embedded_graphics_core::prelude::PixelColor;
 use embedded_hal::delay::DelayNs;
 
 use crate::{
-    ColorMode, ControllerInterface, DriverResult, ResetInterface, St77916, St77916Builder,
+    ColorMode, ControllerInterface, DisplaySize, DriverError, DriverResult, ResetInterface,
+    St77916, St77916Builder,
 };
 
 // ---------------------------------------------------------------------------
@@ -230,11 +231,32 @@ where
 // Build impls for buffered variants
 // ---------------------------------------------------------------------------
 
+/// Checks that `COLOR` is stored in the size the controller is told to
+/// expect, and that each framebuffer holds a whole frame of it.
+fn check_config<COLOR: St77916Color>(
+    size: DisplaySize,
+    color: &ColorMode,
+    framebuffers: &[Framebuffer],
+) -> Result<(), &'static str> {
+    if COLOR::BYTES_PER_PIXEL != color.bytes_per_pixel() {
+        return Err("Color type does not match the color mode");
+    }
+    let frame = size.width as usize * size.height as usize * COLOR::BYTES_PER_PIXEL;
+    if framebuffers.iter().any(|fb| fb.len() < frame) {
+        return Err("Framebuffer smaller than the display");
+    }
+    Ok(())
+}
+
 impl<IFACE, RST, COLOR: St77916Color> St77916Builder<IFACE, RST, Unbuffered<COLOR>>
 where
     IFACE: ControllerInterface,
     RST: ResetInterface,
 {
+    /// Build the driver.
+    ///
+    /// Fails with [`DriverError::InvalidConfiguration`], before touching the
+    /// panel, if the size of `COLOR` does not match `color`.
     pub fn build<DELAY>(
         self,
         color: ColorMode,
@@ -243,6 +265,8 @@ where
     where
         DELAY: DelayNs,
     {
+        check_config::<COLOR>(self.config, &color, &[])
+            .map_err(DriverError::InvalidConfiguration)?;
         crate::build_driver(
             self.interface,
             self.reset,
@@ -260,6 +284,11 @@ where
     IFACE: ControllerInterface,
     RST: ResetInterface,
 {
+    /// Build the driver.
+    ///
+    /// Fails with [`DriverError::InvalidConfiguration`], before touching the
+    /// panel, if the size of `COLOR` does not match `color` or the
+    /// framebuffer is smaller than the display.
     pub fn build<DELAY>(
         self,
         color: ColorMode,
@@ -268,6 +297,12 @@ where
     where
         DELAY: DelayNs,
     {
+        check_config::<COLOR>(
+            self.config,
+            &color,
+            core::slice::from_ref(&self.buffer.data),
+        )
+        .map_err(DriverError::InvalidConfiguration)?;
         crate::build_driver(
             self.interface,
             self.reset,
@@ -285,6 +320,11 @@ where
     IFACE: ControllerInterface,
     RST: ResetInterface,
 {
+    /// Build the driver.
+    ///
+    /// Fails with [`DriverError::InvalidConfiguration`], before touching the
+    /// panel, if the size of `COLOR` does not match `color` or a
+    /// framebuffer is smaller than the display.
     pub fn build<DELAY>(
         self,
         color: ColorMode,
@@ -293,6 +333,8 @@ where
     where
         DELAY: DelayNs,
     {
+        check_config::<COLOR>(self.config, &color, &self.buffer.bufs)
+            .map_err(DriverError::InvalidConfiguration)?;
         crate::build_driver(
             self.interface,
             self.reset,

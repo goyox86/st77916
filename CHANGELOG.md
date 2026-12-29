@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- `build()` returns `InvalidConfiguration` when the color type does not match
+  the `ColorMode`, or a framebuffer is smaller than the display. `Gray8`
+  matches no mode, as the controller has no one-byte pixel format.
+
+### Fixed
+
+- `fill_solid` past the left or top edge no longer panics (buffered modes) or
+  sends a bogus window (unbuffered).
+- Double-buffered `fill_contiguous` from a negative position no longer panics.
+
 ## [0.1.1] - 2026-03-30
 
 ### Added

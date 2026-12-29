@@ -23,7 +23,7 @@ parallel interfaces. It is used in boards such as the
 - Builder pattern with `with_init_commands()` for vendor-specific panel init
   sequences.
 - Static or heap-allocated framebuffer.
-- RGB565, RGB888, and Gray8 color formats.
+- RGB565 (`ColorMode::Rgb565`) and RGB888 (`ColorMode::Rgb666`) color formats.
 - Full ST77916 command set from the datasheet (V1.0, Sitronix, 2022/08).
 
 ## Cargo features
