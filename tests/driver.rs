@@ -1180,3 +1180,166 @@ fn set_brightness() {
     let calls = log.borrow();
     assert!(matches!(&calls[0], Call::CommandWithData(0x51, d) if d == &[0xFF]));
 }
+
+// ---------------------------------------------------------------------------
+// Drawing past the left and top edges
+// ---------------------------------------------------------------------------
+
+/// 5x5 areas with nothing on an 8x6 display, one past each edge, and an
+/// empty one on it.
+fn invisible_areas() -> [Rectangle; 5] {
+    let size = Size::new(5, 5);
+    [
+        Rectangle::new(Point::new(-10, 1), size),
+        Rectangle::new(Point::new(1, -10), size),
+        Rectangle::new(Point::new(10, 1), size),
+        Rectangle::new(Point::new(1, 10), size),
+        Rectangle::new(Point::zero(), Size::zero()),
+    ]
+}
+
+fn double_buffered_8x6() -> St77916<MockInterface, MockReset, st77916::DoubleBuffered<Rgb565>> {
+    St77916::builder(MockInterface::new(), MockReset, DisplaySize::new(8, 6))
+        .double_buffered::<Rgb565>(
+            Framebuffer::heap::<{ 8 * 6 * 2 }>(),
+            Framebuffer::heap::<{ 8 * 6 * 2 }>(),
+        )
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap()
+}
+
+#[test]
+fn buffered_fill_solid_ignores_invisible_areas() {
+    for area in invisible_areas() {
+        let (mut display, _) = buffered_8x6();
+        display.fill_solid(&area, Rgb565::RED).unwrap();
+        assert!(display.is_clean(), "{area:?}");
+        assert!(display.framebuffer().iter().all(|&b| b == 0), "{area:?}");
+    }
+}
+
+#[test]
+fn double_buffered_fill_solid_ignores_invisible_areas() {
+    for area in invisible_areas() {
+        let mut display = double_buffered_8x6();
+        display.fill_solid(&area, Rgb565::RED).unwrap();
+        assert!(
+            display.back_buffer_mut().iter().all(|&b| b == 0),
+            "{area:?}"
+        );
+    }
+}
+
+#[test]
+fn unbuffered_fill_solid_ignores_invisible_areas() {
+    for area in invisible_areas() {
+        let log = CallLog::default();
+        let mut display = St77916::builder(
+            MockInterface::with_log(&log),
+            MockReset,
+            DisplaySize::new(8, 6),
+        )
+        .unbuffered::<Rgb565>()
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+        log.borrow_mut().clear();
+        display.fill_solid(&area, Rgb565::RED).unwrap();
+        assert!(log.borrow().is_empty(), "{area:?}");
+    }
+}
+
+#[test]
+fn double_buffered_fill_contiguous_ignores_invisible_areas() {
+    for area in invisible_areas() {
+        let mut display = double_buffered_8x6();
+        display.fill_contiguous(&area, [Rgb565::RED; 25]).unwrap();
+        assert!(
+            display.back_buffer_mut().iter().all(|&b| b == 0),
+            "{area:?}"
+        );
+    }
+}
+
+#[test]
+fn double_buffered_fill_contiguous_clips_to_the_display() {
+    // Hangs over each corner in turn; every source pixel is distinct.
+    for top_left in [
+        Point::new(-2, -3),
+        Point::new(5, -3),
+        Point::new(-2, 3),
+        Point::new(5, 3),
+    ] {
+        let area = Rectangle::new(top_left, Size::new(5, 5));
+        let color = |i: usize| Rgb565::new(i as u8 + 1, 0, 0);
+        let mut want = [0u8; 8 * 6 * 2];
+        for (i, p) in area.points().enumerate() {
+            if (0..8).contains(&p.x) && (0..6).contains(&p.y) {
+                let at = (p.y * 8 + p.x) as usize * 2;
+                color(i).encode(&mut want[at..at + 2]);
+            }
+        }
+        let mut display = double_buffered_8x6();
+        display.fill_contiguous(&area, (0..25).map(color)).unwrap();
+        assert_eq!(display.back_buffer_mut(), want, "{area:?}");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Configurations build() must reject
+// ---------------------------------------------------------------------------
+
+/// Asserts that a build fails as misconfigured, before touching the panel.
+macro_rules! assert_rejected {
+    ($mode:expr, $($buffering:tt)*) => {{
+        let log = CallLog::default();
+        let result = St77916::builder(
+            MockInterface::with_log(&log),
+            MockReset,
+            DisplaySize::new(8, 6),
+        )
+        .$($buffering)*
+        .build($mode, &mut NoDelay);
+        assert!(matches!(
+            result,
+            Err(st77916::DriverError::InvalidConfiguration(_))
+        ));
+        assert!(log.borrow().is_empty());
+    }};
+}
+
+#[test]
+fn build_rejects_a_color_the_color_mode_does_not_match() {
+    // Big enough for any format, so only the color can be at fault.
+    const FB: usize = 8 * 6 * 3;
+    macro_rules! every_buffering {
+        ($color:ty, $mode:expr) => {
+            assert_rejected!($mode, unbuffered::<$color>());
+            assert_rejected!($mode, buffered::<$color>(Framebuffer::heap::<FB>()));
+            assert_rejected!(
+                $mode,
+                double_buffered::<$color>(Framebuffer::heap::<FB>(), Framebuffer::heap::<FB>())
+            );
+        };
+    }
+    // The controller has no one-byte pixel format.
+    every_buffering!(Gray8, ColorMode::Rgb565);
+    every_buffering!(Gray8, ColorMode::Rgb666);
+    every_buffering!(Rgb888, ColorMode::Rgb565);
+    every_buffering!(Rgb565, ColorMode::Rgb666);
+}
+
+#[test]
+fn build_rejects_a_framebuffer_smaller_than_the_display() {
+    const FB: usize = 8 * 6 * 2;
+    const SHORT: usize = FB - 1;
+    let mode = || ColorMode::Rgb565;
+    assert_rejected!(mode(), buffered::<Rgb565>(Framebuffer::heap::<SHORT>()));
+    assert_rejected!(
+        mode(),
+        double_buffered::<Rgb565>(Framebuffer::heap::<SHORT>(), Framebuffer::heap::<FB>())
+    );
+    assert_rejected!(
+        mode(),
+        double_buffered::<Rgb565>(Framebuffer::heap::<FB>(), Framebuffer::heap::<SHORT>())
+    );
+}
