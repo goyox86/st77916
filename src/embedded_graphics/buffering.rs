@@ -21,7 +21,8 @@ pub enum Framebuffer {
 impl Framebuffer {
     /// Allocate a zeroed heap framebuffer of `N` bytes.
     pub fn heap<const N: usize>() -> Self {
-        Framebuffer::Heap(Box::new([0u8; N]))
+        // Not `Box::new([0; N])`, which may build the array on the stack.
+        Framebuffer::Heap(alloc::vec![0u8; N].into_boxed_slice())
     }
 
     pub fn as_mut_slice(&mut self) -> &mut [u8] {
@@ -58,6 +59,11 @@ impl core::ops::DerefMut for Framebuffer {
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.as_mut_slice()
     }
+}
+
+/// The whole frame at the start of a framebuffer, which may be larger.
+fn frame<COLOR: St77916Color>(framebuffer: &[u8], display: crate::DisplaySize) -> &[u8] {
+    &framebuffer[..display.width as usize * display.height as usize * COLOR::BYTES_PER_PIXEL]
 }
 
 /// Compute framebuffer size in bytes for a given display and color mode.
@@ -257,7 +263,7 @@ where
     pub fn full_flush(&mut self) -> DriverResult<(), IFACE, RST> {
         self.set_window(0, 0, self.config.width - 1, self.config.height - 1)?;
         self.interface
-            .send_pixels(&self.buffer.data)
+            .send_pixels(frame::<COLOR>(&self.buffer.data, self.config))
             .map_err(DriverError::InterfaceError)?;
         self.buffer.dirty.reset();
         Ok(())
@@ -273,8 +279,15 @@ where
         self.buffer.data.as_slice()
     }
 
-    /// Mark a vertical band of whole rows as dirty.
+    /// Mark a vertical band of whole rows as dirty, `y_end` included.
+    ///
+    /// Rows past the display are ignored, as is a band that ends before it
+    /// starts.
     pub fn mark_dirty(&mut self, y_start: u16, y_end: u16) {
+        let y_end = y_end.min(self.config.height - 1);
+        if y_start > y_end {
+            return;
+        }
         self.buffer
             .dirty
             .mark(0, self.config.width - 1, y_start, y_end);
@@ -340,7 +353,7 @@ where
     pub fn flush_front(&mut self) -> DriverResult<(), IFACE, RST> {
         self.set_window(0, 0, self.config.width - 1, self.config.height - 1)?;
         self.interface
-            .send_pixels(self.buffer.front())
+            .send_pixels(frame::<COLOR>(self.buffer.front(), self.config))
             .map_err(DriverError::InterfaceError)
     }
 
@@ -348,7 +361,7 @@ where
     pub fn flush(&mut self) -> DriverResult<(), IFACE, RST> {
         self.set_window(0, 0, self.config.width - 1, self.config.height - 1)?;
         self.interface
-            .send_pixels(self.buffer.back())
+            .send_pixels(frame::<COLOR>(self.buffer.back(), self.config))
             .map_err(DriverError::InterfaceError)
     }
 

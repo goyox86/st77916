@@ -1343,3 +1343,71 @@ fn build_rejects_a_framebuffer_smaller_than_the_display() {
         double_buffered::<Rgb565>(Framebuffer::heap::<FB>(), Framebuffer::heap::<SHORT>())
     );
 }
+
+// ---------------------------------------------------------------------------
+// Rows and framebuffers past the display
+// ---------------------------------------------------------------------------
+
+#[test]
+fn mark_dirty_ignores_rows_past_the_display() {
+    let (mut display, log) = buffered_8x6();
+    display.mark_dirty(6, 9);
+    display.mark_dirty(500, 600);
+    assert!(display.is_clean());
+    display.flush().unwrap();
+    assert!(log.borrow().is_empty());
+}
+
+#[test]
+fn mark_dirty_clips_to_the_last_row() {
+    let (mut display, log) = buffered_8x6();
+    display.mark_dirty(4, u16::MAX);
+    display.flush().unwrap();
+    let calls = log.borrow();
+    assert_eq!(calls[..2], window(0, 7, 4, 5));
+    assert!(matches!(&calls[2], Call::Pixels(p) if p.len() == 2 * 8 * 2));
+}
+
+#[test]
+fn mark_dirty_ignores_an_empty_band() {
+    let (mut display, log) = buffered_8x6();
+    display.mark_dirty(3, 2);
+    assert!(display.is_clean());
+    // Nor does it stretch what is already marked.
+    display.mark_dirty(4, 5);
+    display.mark_dirty(1, 0);
+    display.flush().unwrap();
+    assert_eq!(log.borrow()[..2], window(0, 7, 4, 5));
+}
+
+#[test]
+fn whole_frame_flushes_send_one_frame_of_a_larger_framebuffer() {
+    const FRAME: usize = 8 * 6 * 2;
+    const BIG: usize = FRAME + 32;
+    let size = DisplaySize::new(8, 6);
+    let sent = |log: &CallLog| -> usize {
+        let calls = log.take();
+        calls
+            .iter()
+            .map(|c| if let Call::Pixels(p) = c { p.len() } else { 0 })
+            .sum()
+    };
+
+    let log = CallLog::default();
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .buffered::<Rgb565>(Framebuffer::heap::<BIG>())
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+    display.full_flush().unwrap();
+    assert_eq!(sent(&log), FRAME);
+
+    let log = CallLog::default();
+    let mut display = St77916::builder(MockInterface::with_log(&log), MockReset, size)
+        .double_buffered::<Rgb565>(Framebuffer::heap::<BIG>(), Framebuffer::heap::<BIG>())
+        .build(ColorMode::Rgb565, &mut NoDelay)
+        .unwrap();
+    display.flush().unwrap();
+    assert_eq!(sent(&log), FRAME);
+    display.flush_front().unwrap();
+    assert_eq!(sent(&log), FRAME);
+}

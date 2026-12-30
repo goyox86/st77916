@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `fill_solid` past the left or top edge no longer panics (buffered modes) or
   sends a bogus window (unbuffered).
 - Double-buffered `fill_contiguous` from a negative position no longer panics.
+- `Framebuffer::heap` no longer passes the buffer through the stack, which
+  overflowed it in debug builds.
+- `mark_dirty` ignores rows past the display, which made `flush` panic.
+- `full_flush`, `flush_front` and the double-buffered `flush` send one frame
+  of a framebuffer larger than the display, not all of it.
 
 ## [0.1.1] - 2026-03-30
 
