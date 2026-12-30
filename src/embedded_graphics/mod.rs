@@ -8,9 +8,7 @@ mod buffering;
 mod draw_target;
 mod readback;
 
-pub use buffering::{
-    framebuffer_size, Buffered, DoubleBuffered, Framebuffer, Unbuffered,
-};
+pub use buffering::{Buffered, DoubleBuffered, Framebuffer, Unbuffered, framebuffer_size};
 
 use core::marker::PhantomData;
 
@@ -126,7 +124,7 @@ impl St77916Color for Rgb888 {
         if r == g && r == b {
             buf.fill(r);
         } else {
-            for chunk in buf.chunks_exact_mut(3) {
+            for chunk in buf.as_chunks_mut::<3>().0 {
                 chunk[0] = r;
                 chunk[1] = g;
                 chunk[2] = b;
@@ -212,9 +210,7 @@ where
     /// ```ignore
     /// .unbuffered::<Rgb565>()
     /// ```
-    pub fn unbuffered<COLOR: St77916Color>(
-        self,
-    ) -> St77916Builder<IFACE, RST, Unbuffered<COLOR>> {
+    pub fn unbuffered<COLOR: St77916Color>(self) -> St77916Builder<IFACE, RST, Unbuffered<COLOR>> {
         St77916Builder {
             interface: self.interface,
             reset: self.reset,
