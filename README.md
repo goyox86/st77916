@@ -1,7 +1,7 @@
 # st77916
 
 A `no_std` driver for the Sitronix ST77916 display controller (up to 360x390,
-262K colors), as on the Waveshare ESP32-S3 Knob Touch LCD 1.8" (360x360, QSPI).
+262K colors).
 
 ## Features
 
@@ -29,7 +29,7 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{Circle, PrimitiveStyle};
 use st77916::{ColorMode, DisplaySize, Framebuffer, St77916, framebuffer_size};
 
-const SIZE: DisplaySize = DisplaySize::new(360, 360);
+const SIZE: DisplaySize = DisplaySize::new(360, 390);
 const FB_SIZE: usize = framebuffer_size(SIZE, ColorMode::Rgb565);
 
 let mut display = St77916::builder(interface, reset, SIZE)
@@ -47,6 +47,9 @@ display.flush()?;
 
 `PANEL_INIT` is a list of `(command, parameters, delay_ms)`. It replaces the
 default sequence, so it must also set COLMOD, leave sleep and turn the display on.
+
+The default sequence turns color inversion on, as IPS panels usually need. If
+yours does not, send `commands::INVOFF` after `build()`.
 
 ### Modes
 
