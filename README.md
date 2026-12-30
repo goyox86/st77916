@@ -39,11 +39,11 @@ Without the feature the crate provides the core driver (commands, `set_window`,
 ```toml
 # Default — includes embedded-graphics integration
 [dependencies]
-st77916 = "0.1"
+st77916 = "0.2"
 
 # Without embedded-graphics (raw driver only)
 [dependencies]
-st77916 = { version = "0.1", default-features = false }
+st77916 = { version = "0.2", default-features = false }
 ```
 
 ## Usage

@@ -7,11 +7,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 While the crate is pre-`1.0`, breaking changes bump the **minor**
 version (`0.y`), per SemVer's `0.x` rule.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-30
 
-Fixes off-screen drawing and flushes only what changed. The next release
-is a **minor** (breaking) bump: `build()` rejects configurations it used
-to accept, `St77916Color` gains a required method, and
+Fixes off-screen drawing and flushes only what changed. A **minor**
+(breaking) bump: `build()` rejects configurations it used to accept,
+`St77916Color` gains a required method, and
 `ControllerInterface::send_pixels` may now be called several times per
 window. The last does not show up as a compile error, so check your
 interface before upgrading.

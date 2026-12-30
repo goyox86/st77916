@@ -1,7 +1,7 @@
 [package]
 edition = "2024"
 name = "st77916"
-version = "0.1.1"
+version = "0.2.0"
 description = "A Rust driver for the ST77916 TFT-LCD display controller"
 license = "MIT OR Apache-2.0"
 keywords = ["embedded", "driver", "display", "st77916", "no_std"]
