@@ -361,11 +361,7 @@ where
     }
 
     /// Send a command with data parameters.
-    pub fn send_command_with_data(
-        &mut self,
-        cmd: u8,
-        data: &[u8],
-    ) -> DriverResult<(), IFACE, RST> {
+    pub fn send_command_with_data(&mut self, cmd: u8, data: &[u8]) -> DriverResult<(), IFACE, RST> {
         self.interface
             .send_command_with_data(cmd, data)
             .map_err(DriverError::InterfaceError)

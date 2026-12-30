@@ -20,7 +20,12 @@ use crate::{ControllerInterface, ResetInterface, St77916};
 
 /// Decode one bounds-checked framebuffer pixel.
 #[inline]
-fn read_pixel_from<COLOR: St77916Color>(fb: &[u8], width: u16, height: u16, p: Point) -> Option<COLOR> {
+fn read_pixel_from<COLOR: St77916Color>(
+    fb: &[u8],
+    width: u16,
+    height: u16,
+    p: Point,
+) -> Option<COLOR> {
     if p.x < 0 || p.y < 0 || p.x >= width as i32 || p.y >= height as i32 {
         return None;
     }
@@ -70,11 +75,22 @@ where
     COLOR: St77916Color,
 {
     fn read_pixel(&self, point: Point) -> Option<COLOR> {
-        read_pixel_from::<COLOR>(self.buffer.data.as_slice(), self.config.width, self.config.height, point)
+        read_pixel_from::<COLOR>(
+            self.buffer.data.as_slice(),
+            self.config.width,
+            self.config.height,
+            point,
+        )
     }
 
     fn read_area(&self, area: &Rectangle, out: &mut [COLOR]) -> usize {
-        read_area_from::<COLOR>(self.buffer.data.as_slice(), self.config.width, self.config.height, area, out)
+        read_area_from::<COLOR>(
+            self.buffer.data.as_slice(),
+            self.config.width,
+            self.config.height,
+            area,
+            out,
+        )
     }
 }
 
@@ -85,11 +101,22 @@ where
     COLOR: St77916Color,
 {
     fn read_pixel(&self, point: Point) -> Option<COLOR> {
-        read_pixel_from::<COLOR>(self.buffer.back().as_slice(), self.config.width, self.config.height, point)
+        read_pixel_from::<COLOR>(
+            self.buffer.back().as_slice(),
+            self.config.width,
+            self.config.height,
+            point,
+        )
     }
 
     fn read_area(&self, area: &Rectangle, out: &mut [COLOR]) -> usize {
-        read_area_from::<COLOR>(self.buffer.back().as_slice(), self.config.width, self.config.height, area, out)
+        read_area_from::<COLOR>(
+            self.buffer.back().as_slice(),
+            self.config.width,
+            self.config.height,
+            area,
+            out,
+        )
     }
 }
 
@@ -111,15 +138,27 @@ mod tests {
     #[test]
     fn read_pixel_round_trips_the_write_encoding() {
         let fb = fb_4x4();
-        assert_eq!(read_pixel_from::<Rgb565>(&fb, 4, 4, Point::new(1, 2)), Some(Rgb565::RED));
-        assert_eq!(read_pixel_from::<Rgb565>(&fb, 4, 4, Point::new(3, 0)), Some(Rgb565::GREEN));
-        assert_eq!(read_pixel_from::<Rgb565>(&fb, 4, 4, Point::new(0, 0)), Some(Rgb565::BLACK));
+        assert_eq!(
+            read_pixel_from::<Rgb565>(&fb, 4, 4, Point::new(1, 2)),
+            Some(Rgb565::RED)
+        );
+        assert_eq!(
+            read_pixel_from::<Rgb565>(&fb, 4, 4, Point::new(3, 0)),
+            Some(Rgb565::GREEN)
+        );
+        assert_eq!(
+            read_pixel_from::<Rgb565>(&fb, 4, 4, Point::new(0, 0)),
+            Some(Rgb565::BLACK)
+        );
     }
 
     #[test]
     fn read_pixel_out_of_bounds_is_none() {
         let fb = fb_4x4();
-        assert_eq!(read_pixel_from::<Rgb565>(&fb, 4, 4, Point::new(-1, 0)), None);
+        assert_eq!(
+            read_pixel_from::<Rgb565>(&fb, 4, 4, Point::new(-1, 0)),
+            None
+        );
         assert_eq!(read_pixel_from::<Rgb565>(&fb, 4, 4, Point::new(4, 0)), None);
         assert_eq!(read_pixel_from::<Rgb565>(&fb, 4, 4, Point::new(0, 4)), None);
     }
@@ -129,9 +168,18 @@ mod tests {
         let fb = fb_4x4();
         let mut out = [Rgb565::WHITE; 4];
         // 2×2 block at (0,1): row1 = (0,1),(1,1); row2 = (0,2)black,(1,2)RED.
-        let n = read_area_from::<Rgb565>(&fb, 4, 4, &Rectangle::new(Point::new(0, 1), Size::new(2, 2)), &mut out);
+        let n = read_area_from::<Rgb565>(
+            &fb,
+            4,
+            4,
+            &Rectangle::new(Point::new(0, 1), Size::new(2, 2)),
+            &mut out,
+        );
         assert_eq!(n, 4);
-        assert_eq!(out, [Rgb565::BLACK, Rgb565::BLACK, Rgb565::BLACK, Rgb565::RED]);
+        assert_eq!(
+            out,
+            [Rgb565::BLACK, Rgb565::BLACK, Rgb565::BLACK, Rgb565::RED]
+        );
     }
 
     #[test]
@@ -141,7 +189,13 @@ mod tests {
         // in bounds, so 2 of 4 slots are written; the out-of-bounds slots keep
         // their prior value.
         let mut out = [Rgb565::WHITE; 4];
-        let n = read_area_from::<Rgb565>(&fb, 4, 4, &Rectangle::new(Point::new(3, 0), Size::new(2, 2)), &mut out);
+        let n = read_area_from::<Rgb565>(
+            &fb,
+            4,
+            4,
+            &Rectangle::new(Point::new(3, 0), Size::new(2, 2)),
+            &mut out,
+        );
         assert_eq!(n, 2);
         assert_eq!(out[0], Rgb565::GREEN); // (3,0)
         assert_eq!(out[1], Rgb565::WHITE); // (4,0) out of bounds — untouched
