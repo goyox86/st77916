@@ -7,9 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Buffered` and `DoubleBuffered` implement `ReadbackTarget` from
+  `embedded-graphics-readback`, reading pixels back from the framebuffer.
+- License texts.
+
 ### Changed
 
-- `build()` returns `InvalidConfiguration` when the color type does not match
+- **Breaking:** `St77916Color` has a new required method, `decode`, the inverse
+  of `encode`.
+- **Breaking:** `flush()` sends only the changed rectangle, not whole rows,
+  and may call `send_pixels` several times for one window. A
+  `ControllerInterface` must send RAMWR only for the first pixels after a
+  command, and continue from there in later calls.
+- `Rgb565` fills write two pixels per store.
+- **Breaking:** `build()` returns `InvalidConfiguration` when the color type does not match
   the `ColorMode`, or a framebuffer is smaller than the display. `Gray8`
   matches no mode, as the controller has no one-byte pixel format.
 

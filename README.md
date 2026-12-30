@@ -68,7 +68,7 @@ display.send_pixels(&my_pixel_data)?;
 ### Single-buffered (recommended)
 
 Internal framebuffer with `embedded-graphics` `DrawTarget`. Draw operations
-write to RAM; `flush()` sends only the changed rows to the display.
+write to RAM; `flush()` sends only the changed rectangle to the display.
 
 ```rust,ignore
 use st77916::{St77916, DisplaySize, ColorMode, Framebuffer, framebuffer_size};
@@ -88,7 +88,7 @@ Circle::new(Point::new(100, 100), 50)
     .into_styled(PrimitiveStyle::with_fill(Rgb565::RED))
     .draw(&mut display)?;
 
-// Flush only the dirty rows to the display
+// Flush only the dirty rectangle to the display
 display.flush()?;
 
 // Or force a full refresh (e.g. after wake from sleep)
