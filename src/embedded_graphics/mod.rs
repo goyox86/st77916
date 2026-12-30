@@ -29,12 +29,14 @@ use crate::{
 /// Pixel color encoding for the ST77916 framebuffer.
 ///
 /// Implementors define how a color is serialized into the framebuffer's byte
-/// layout (big-endian for RGB565/RGB888, single byte for Gray8).
+/// layout: `Rgb565` big-endian, `Rgb888` as red, green and blue bytes, `Gray8` as
+/// one byte. The controller has no format for `Gray8`, so `build()` rejects it.
 ///
 /// The trait provides default `fill_row` and `fill_buf` methods that fill
 /// memory by repeating `encode()`. Color types can override these for faster
 /// fills — for example, [`Rgb565`] stores two pixels per 32-bit word.
 pub trait St77916Color: PixelColor + Copy {
+    /// Bytes each pixel takes in the framebuffer.
     const BYTES_PER_PIXEL: usize;
 
     /// Encode a single pixel into `out[..BYTES_PER_PIXEL]` in big-endian order.

@@ -7,11 +7,11 @@ and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.
 While the crate is pre-`1.0`, breaking changes bump the **minor**
 version (`0.y`), per SemVer's `0.x` rule.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-30
 
-Fixes off-screen drawing and flushes only what changed. The next release
-is a **minor** (breaking) bump: `build()` rejects configurations it used
-to accept, `St77916Color` gains a required method, and
+Fixes off-screen drawing and flushes only what changed. A **minor**
+(breaking) bump: `build()` rejects mismatched configurations,
+`St77916Color` gains a required method, and
 `ControllerInterface::send_pixels` may now be called several times per
 window. The last does not show up as a compile error, so check your
 interface before upgrading.
@@ -40,16 +40,14 @@ interface before upgrading.
 
 ### Fixed
 
-- **Panic when filling an area wholly past the left or top edge.** The
-  clipped edges were cast to unsigned before the check for an empty area.
-  The unbuffered mode sent a bogus window and its pixels instead.
+- **Panic when filling an area wholly past the left or top edge.** In the
+  unbuffered mode, a bogus window was sent to the panel.
 - **Panic in the double-buffered `fill_contiguous`** from a negative
   position, in debug builds, and in release when the area was wholly
   off-screen.
-- **Stack overflow in `Framebuffer::heap`** in debug builds, which made
-  the buffer on the stack before moving it to the heap.
+- **Stack overflow in `Framebuffer::heap`** in debug builds.
 - **Panic in `flush()` after `mark_dirty`** with rows past the display.
-  They are now ignored, as is a band that ends before it starts.
+  They are ignored, as is a band that ends before it starts.
 - **`full_flush`, `flush_front` and the double-buffered `flush`** send one
   frame of a framebuffer larger than the display, not all of it.
 
