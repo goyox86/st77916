@@ -115,14 +115,16 @@ where
         let bpp = COLOR::BYTES_PER_PIXEL;
         let stride = self.config.width as usize * bpp;
 
-        let x0 = area.top_left.x.max(0) as usize;
-        let y0 = area.top_left.y.max(0) as usize;
-        let x1 = (area.top_left.x + area.size.width as i32).min(disp_w) as usize;
-        let y1 = (area.top_left.y + area.size.height as i32).min(disp_h) as usize;
+        let x0 = area.top_left.x.max(0);
+        let y0 = area.top_left.y.max(0);
+        let x1 = (area.top_left.x + area.size.width as i32).min(disp_w);
+        let y1 = (area.top_left.y + area.size.height as i32).min(disp_h);
 
+        // Compared signed: past the left or top edge, x1 or y1 is negative.
         if x0 >= x1 || y0 >= y1 {
             return Ok(());
         }
+        let (x0, y0, x1, y1) = (x0 as usize, y0 as usize, x1 as usize, y1 as usize);
 
         self.buffer
             .dirty
@@ -254,19 +256,20 @@ where
         let disp_h = self.config.height as i32;
         let bpp = COLOR::BYTES_PER_PIXEL;
 
-        let x0 = area.top_left.x.max(0) as u16;
-        let y0 = area.top_left.y.max(0) as u16;
-        let x1 = ((area.top_left.x + area.size.width as i32).min(disp_w) - 1) as u16;
-        let y1 = ((area.top_left.y + area.size.height as i32).min(disp_h) - 1) as u16;
+        let x0 = area.top_left.x.max(0);
+        let y0 = area.top_left.y.max(0);
+        let x1 = (area.top_left.x + area.size.width as i32).min(disp_w);
+        let y1 = (area.top_left.y + area.size.height as i32).min(disp_h);
 
-        if x0 > x1 || y0 > y1 {
+        // Compared signed: past the left or top edge, x1 or y1 is negative.
+        if x0 >= x1 || y0 >= y1 {
             return Ok(());
         }
 
-        self.set_window(x0, y0, x1, y1)?;
+        self.set_window(x0 as u16, y0 as u16, (x1 - 1) as u16, (y1 - 1) as u16)?;
 
-        let width = (x1 - x0 + 1) as usize;
-        let height = (y1 - y0 + 1) as usize;
+        let width = (x1 - x0) as usize;
+        let height = (y1 - y0) as usize;
         let row_bytes = width * bpp;
         let mut row_buf = alloc::vec![0u8; row_bytes];
         COLOR::fill_row(color, &mut row_buf);
@@ -348,39 +351,46 @@ where
         let disp_h = self.config.height as i32;
         let bpp = COLOR::BYTES_PER_PIXEL;
         let stride = self.config.width as usize * bpp;
-        let fb = self.buffer.back_mut().as_mut_slice();
 
-        let x0 = area.top_left.x.max(0) as usize;
-        let y0 = area.top_left.y.max(0) as usize;
-        let x1 = (area.top_left.x + area.size.width as i32).min(disp_w) as usize;
-        let y1 = (area.top_left.y + area.size.height as i32).min(disp_h) as usize;
+        let x0 = area.top_left.x.max(0);
+        let y0 = area.top_left.y.max(0);
+        let x1 = (area.top_left.x + area.size.width as i32).min(disp_w);
+        let y1 = (area.top_left.y + area.size.height as i32).min(disp_h);
 
         if x0 >= x1 || y0 >= y1 {
-            for _ in colors {}
             return Ok(());
         }
 
-        let src_w = area.size.width as usize;
+        let area_w = area.size.width as usize;
+        let clipped_w = (x1 - x0) as usize;
+        let skip_left = (x0 - area.top_left.x) as usize;
+        let skip_right = (area_w as i32 - (x1 - area.top_left.x)) as usize;
+        let skip_top = ((y0 - area.top_left.y) as usize) * area_w;
+
+        let fb = self.buffer.back_mut().as_mut_slice();
         let mut iter = colors.into_iter();
 
-        for src_row in 0..area.size.height as usize {
-            let dst_row = area.top_left.y as usize + src_row;
-            if dst_row < y0 || dst_row >= y1 {
-                for _ in 0..src_w {
-                    iter.next();
-                }
-                continue;
+        for _ in 0..skip_top {
+            iter.next();
+        }
+
+        for y in y0..y1 {
+            let row_start = y as usize * stride + x0 as usize * bpp;
+
+            for _ in 0..skip_left {
+                iter.next();
             }
-            for src_col in 0..src_w {
-                if let Some(c) = iter.next() {
-                    let dst_col = area.top_left.x as usize + src_col;
-                    if dst_col >= x0 && dst_col < x1 {
-                        let offset = dst_row * stride + dst_col * bpp;
-                        c.encode(&mut fb[offset..offset + bpp]);
-                    }
-                }
+
+            let row = &mut fb[row_start..row_start + clipped_w * bpp];
+            for (chunk, color) in row.chunks_exact_mut(bpp).zip(&mut iter) {
+                color.encode(chunk);
+            }
+
+            for _ in 0..skip_right {
+                iter.next();
             }
         }
+
         Ok(())
     }
 
@@ -390,14 +400,16 @@ where
         let bpp = COLOR::BYTES_PER_PIXEL;
         let stride = self.config.width as usize * bpp;
 
-        let x0 = area.top_left.x.max(0) as usize;
-        let y0 = area.top_left.y.max(0) as usize;
-        let x1 = (area.top_left.x + area.size.width as i32).min(disp_w) as usize;
-        let y1 = (area.top_left.y + area.size.height as i32).min(disp_h) as usize;
+        let x0 = area.top_left.x.max(0);
+        let y0 = area.top_left.y.max(0);
+        let x1 = (area.top_left.x + area.size.width as i32).min(disp_w);
+        let y1 = (area.top_left.y + area.size.height as i32).min(disp_h);
 
+        // Compared signed: past the left or top edge, x1 or y1 is negative.
         if x0 >= x1 || y0 >= y1 {
             return Ok(());
         }
+        let (x0, y0, x1, y1) = (x0 as usize, y0 as usize, x1 as usize, y1 as usize);
 
         let row_bytes = (x1 - x0) * bpp;
         let fb = self.buffer.back_mut().as_mut_slice();

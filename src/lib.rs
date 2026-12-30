@@ -111,9 +111,12 @@ pub trait ControllerInterface {
     /// Send pixel data to the display RAM.
     ///
     /// Called after `set_window()` has defined the target region via CASET/RASET.
-    /// The implementation must send RAMWR (0x2C) for the first chunk and
-    /// RAMWRC (0x3C) for subsequent chunks, handling any transport-level
-    /// chunking (e.g. DMA size limits).
+    /// One window's pixels may arrive over several calls: a flush of part of
+    /// each row makes many. The implementation must send RAMWR (0x2C) only for
+    /// the first pixels after a command, as it goes back to the window's start,
+    /// and continue from there in later chunks and calls, with RAMWRC (0x3C)
+    /// if the transfer was ended. It also handles any transport-level chunking
+    /// (e.g. DMA size limits).
     fn send_pixels(&mut self, pixels: &[u8]) -> Result<(), Self::Error>;
 }
 
