@@ -210,9 +210,8 @@ where
             y_min,
             y_max,
         } = self.buffer.dirty;
-        // Windows of whole pixel pairs, as the panel vendor's driver rounds
-        // them, and rows that start and end on a word, as memcpy goes a byte
-        // at a time otherwise on some targets.
+        // Windows of whole pixel pairs, and rows that start and end on a word:
+        // memcpy goes a byte at a time otherwise on some targets.
         let unit = match COLOR::BYTES_PER_PIXEL % 4 {
             0 | 2 => 2,
             _ => 4,

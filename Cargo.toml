@@ -12,10 +12,7 @@ exclude = ["Cargo.lock", ".gitignore", "/.github", "/RELEASING.md"]
 
 [features]
 default = ["embedded-graphics"]
-# The embedded-graphics integration also exposes the framebuffer through the
-# `ReadbackTarget` extension trait (a capability, like `GetPixel`, not a
-# behaviour switch) — inert until a destination-aware renderer samples it, so it
-# rides along with the integration rather than a knob of its own.
+# `DrawTarget` and `ReadbackTarget` support.
 embedded-graphics = ["dep:embedded-graphics-core", "dep:embedded-graphics-readback"]
 
 [dependencies]
