@@ -22,20 +22,21 @@
 //! ## Single-buffered with dirty tracking
 //!
 //! The recommended mode for most applications. All `DrawTarget` operations
-//! automatically track the rectangle they modified. [`flush()`](St77916::flush)
+//! automatically track the rectangle they modified. `flush()`
 //! sends only that rectangle, with no allocation: one slice when it spans
 //! whole rows, otherwise its rows gathered a few at a time.
 //! If nothing changed, `flush()` is a no-op.
 //!
 //! ```ignore
 //! let mut display = St77916::builder(iface, reset, size)
-//!     .with_init_commands(&PANEL_INIT)
+//!     .with_init_commands(PANEL_INIT)
 //!     .buffered::<Rgb565>(Framebuffer::heap::<FB_SIZE>())
 //!     .build(ColorMode::Rgb565, &mut delay)?;
 //!
 //! Circle::new(Point::new(100, 100), 50)
 //!     .into_styled(PrimitiveStyle::with_fill(Rgb565::RED))
-//!     .draw(&mut display)?;
+//!     .draw(&mut display)
+//!     .unwrap(); // cannot fail
 //! display.flush()?;  // sends only the affected rectangle
 //! ```
 //!
@@ -45,9 +46,10 @@
 //! [`ControllerInterface`] for platform-specific operations (e.g.
 //! non-blocking DMA flush) that go beyond the trait's synchronous API.
 //!
-//! See [`commands`] for the full register set from the datasheet.
+//! See [`commands`] for the register set from the datasheet.
 
 #![no_std]
+#![warn(missing_docs)]
 
 extern crate alloc;
 
@@ -68,11 +70,14 @@ use embedded_hal::delay::DelayNs;
 /// Display dimensions in pixels.
 #[derive(Debug, Clone, Copy)]
 pub struct DisplaySize {
+    /// Pixels per row.
     pub width: u16,
+    /// Number of rows.
     pub height: u16,
 }
 
 impl DisplaySize {
+    /// A display of `width` by `height` pixels.
     pub const fn new(width: u16, height: u16) -> Self {
         Self { width, height }
     }
@@ -85,8 +90,11 @@ impl DisplaySize {
 /// Driver errors, generic over interface and reset error types.
 #[derive(Debug)]
 pub enum DriverError<InterfaceError, ResetError> {
+    /// The [`ControllerInterface`] failed.
     InterfaceError(InterfaceError),
+    /// The [`ResetInterface`] failed.
     ResetError(ResetError),
+    /// The settings do not fit together; the text says why.
     InvalidConfiguration(&'static str),
 }
 
@@ -100,6 +108,7 @@ pub type DriverResult<T, IFACE, RST> =
 
 /// Communication interface for the ST77916 (SPI, parallel, etc.).
 pub trait ControllerInterface {
+    /// What a failed transfer returns.
     type Error;
 
     /// Send a command byte with no data.
@@ -122,12 +131,13 @@ pub trait ControllerInterface {
 
 /// Hardware reset control for the ST77916.
 pub trait ResetInterface {
+    /// What a failed reset returns.
     type Error;
 
     /// Perform the hardware reset sequence.
     ///
     /// Per the ST77916 datasheet (Section 7.4.7, p.42):
-    /// pull RESX low for >= 10us, then high, then wait >= 120ms before commands.
+    /// pull RESX low for at least 10 µs, then high, then wait 120 ms.
     fn reset(&mut self) -> Result<(), Self::Error>;
 }
 
@@ -144,6 +154,7 @@ pub enum ColorMode {
 }
 
 impl ColorMode {
+    /// Bytes each pixel takes on the bus and in a framebuffer.
     pub const fn bytes_per_pixel(&self) -> usize {
         match self {
             ColorMode::Rgb565 => 2,
@@ -151,6 +162,7 @@ impl ColorMode {
         }
     }
 
+    /// The parameter for [`COLMOD`](commands::COLMOD).
     pub const fn colmod_param(&self) -> u8 {
         match self {
             ColorMode::Rgb565 => commands::COLMOD_RGB565,
@@ -212,7 +224,8 @@ where
     /// Provide a custom init command sequence.
     ///
     /// Each entry is `(command, &data, delay_ms)`. The caller is responsible
-    /// for the complete sequence including sleep-out, COLMOD, and display-on.
+    /// for the complete sequence including sleep-out, COLMOD, and display-on;
+    /// the color mode passed to `build()` is not sent.
     pub fn with_init_commands(mut self, commands: &'static [(u8, &'static [u8], u16)]) -> Self {
         self.init_commands = Some(commands);
         self
@@ -443,7 +456,10 @@ where
         self.send_command_with_data(commands::MADCTL, &[value])
     }
 
-    /// Set display brightness (0x00-0xFF).
+    /// Set the brightness (0x00-0xFF) of a backlight the controller drives.
+    ///
+    /// [`WRCTRLD`](commands::WRCTRLD) turns that control on. It is off after a
+    /// reset.
     pub fn set_brightness(&mut self, value: u8) -> DriverResult<(), IFACE, RST> {
         self.send_command_with_data(commands::WRDISBV, &[value])
     }
