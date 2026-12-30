@@ -9,13 +9,13 @@
 //!
 //! ## Buffering modes
 //!
-//! The builder defaults to an **unbuffered** instance. Three additional modes
-//! are available when the `embedded-graphics` feature is enabled (default):
+//! Without a mode, the builder makes a driver without `embedded-graphics`
+//! drawing. Three modes add it, with the `embedded-graphics` feature (default):
 //!
 //! | Mode | Type | RAM | `DrawTarget` | Flush |
 //! |------|------|-----|-------------|-------|
-//! | Unbuffered (default) | `St77916<I, R>` | 0 | No | `send_pixels()` |
-//! | Unbuffered DrawTarget | `St77916<I, R, Unbuffered<C>>` | 1 row | Yes (fallible) | Each draw -> HW |
+//! | None | `St77916<I, R>` | 0 | No | `send_pixels()` |
+//! | Unbuffered | `St77916<I, R, Unbuffered<C>>` | 1 row | Yes (fallible) | Each draw -> HW |
 //! | **Single-buffered** | `St77916<I, R, Buffered<C>>` | 1x FB | Yes (infallible) | `flush()` (dirty-aware) |
 //! | **Double-buffered** | `St77916<I, R, DoubleBuffered<C>>` | 2x FB | Yes (infallible) | `swap_buffers()` + `flush_front()` |
 //!
@@ -180,8 +180,8 @@ impl ColorMode {
 /// Generic over:
 /// - `IFACE`: communication interface ([`ControllerInterface`])
 /// - `RST`: reset pin ([`ResetInterface`])
-/// - `BUF`: buffer state — `()` for unbuffered (default), or a buffered
-///   variant from the `embedded_graphics` module when the feature is enabled.
+/// - `BUF`: `()` for no drawing (default), or `Unbuffered`, `Buffered` or
+///   `DoubleBuffered`, with the `embedded-graphics` feature.
 pub struct St77916<IFACE, RST, BUF = ()>
 where
     IFACE: ControllerInterface,
@@ -200,9 +200,9 @@ where
 
 /// Builder for [`St77916`].
 ///
-/// Defaults to an unbuffered instance. With the `embedded-graphics` feature,
-/// call `.buffered()`, `.double_buffered()`, or `.unbuffered()` before
-/// `.build()` to opt into a `DrawTarget`-capable variant.
+/// Makes a driver without `embedded-graphics` drawing, unless you call
+/// `.buffered()`, `.double_buffered()` or `.unbuffered()` before `.build()`.
+/// These need the `embedded-graphics` feature.
 pub struct St77916Builder<IFACE, RST, BUF = ()>
 where
     IFACE: ControllerInterface,
@@ -237,7 +237,7 @@ where
     IFACE: ControllerInterface,
     RST: ResetInterface,
 {
-    /// Build an unbuffered driver instance (no `DrawTarget`).
+    /// Build a driver without `embedded-graphics` drawing.
     pub fn build<DELAY>(
         self,
         color: ColorMode,
