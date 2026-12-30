@@ -131,7 +131,7 @@ mod tests {
         let mut fb = [0u8; 32];
         // (1,2) = RED, (3,0) = GREEN — the rest black.
         Rgb565::RED.encode(&mut fb[(2 * 4 + 1) * 2..][..2]);
-        Rgb565::GREEN.encode(&mut fb[(0 * 4 + 3) * 2..][..2]);
+        Rgb565::GREEN.encode(&mut fb[3 * 2..][..2]);
         fb
     }
 
