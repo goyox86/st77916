@@ -1,0 +1,44 @@
+name: Release
+
+# Makes the GitHub release for a version tag from its changelog section.
+# Publishing to crates.io is manual and comes first; see RELEASING.md.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write # create GitHub releases
+
+jobs:
+  github-release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag against Cargo.toml
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match version $version in Cargo.toml"
+            exit 1
+          fi
+
+      - name: Slice the changelog section
+        run: |
+          awk -v v="## [${TAG#v}]" '
+            index($0, v) == 1 { f = 1; next }
+            /^## \[/ { f = 0 }
+            f
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::No changelog section for ${TAG#v}"
+            exit 1
+          fi
+
+      - name: Create the GitHub release
+        run: gh release create "$TAG" --verify-tag --title "${GITHUB_REPOSITORY#*/} ${TAG#v}" --notes-file notes.md

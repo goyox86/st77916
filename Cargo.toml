@@ -8,7 +8,7 @@ keywords = ["embedded", "driver", "display", "st77916", "no_std"]
 categories = ["embedded", "graphics"]
 repository = "https://github.com/goyox86/st77916"
 readme = "README.md"
-exclude = ["Cargo.lock", ".gitignore"]
+exclude = ["Cargo.lock", ".gitignore", "/.github", "/RELEASING.md"]
 
 [features]
 default = ["embedded-graphics"]
